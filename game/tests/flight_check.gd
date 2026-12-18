@@ -64,7 +64,7 @@ func _run() -> void:
 	await _frames(40)
 	_check(p.velocity.x < -3.0 and absf(p.velocity.z) < 2.0, "turning the camera steers the glide")
 
-	p.global_position.y += 20.0  # room to dive
+	p.global_position.y += 30.0  # room to dive
 	var glide_speed_now: float = p.velocity.length()
 	var stamina_before_dive: float = p.stamina
 	p._pitch = -1.4  # camera looking steeply down
@@ -73,6 +73,18 @@ func _run() -> void:
 	_check(p.velocity.y < -6.0, "a dive heads steeply down")
 	_check(p.velocity.length() > glide_speed_now + 2.0, "a dive speeds up")
 	_check(p.stamina >= stamina_before_dive - 0.01, "diving costs no stamina")
+
+	var dive_speed_now: float = p.velocity.length()
+	var y_before_pull: float = p.global_position.y
+	p._pitch = -p.glide_pitch_offset  # look level again
+	await _frames(30)
+	_check(p.velocity.y > -1.5, "pulls out of a dive within half a second")
+	_check(y_before_pull - p.global_position.y < 6.0, "pulling out loses under 6 m of height")
+	_check(p.velocity.length() > p.glide_speed, "keeps speed after pulling out")
+	print("      (dive %.1f m/s, lost %.1f m pulling out, now %.1f m/s)" % [dive_speed_now, y_before_pull - p.global_position.y, p.velocity.length()])
+	p._pitch = 0.5  # look up: swoop back up using the dive speed
+	await _frames(20)
+	_check(p.velocity.y > 1.0, "dive speed swoops you back up")
 	Input.action_release("glide")
 	p._pitch = -0.35
 

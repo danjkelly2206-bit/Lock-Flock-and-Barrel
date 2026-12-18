@@ -28,7 +28,11 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 @export var glide_min_speed := 3.0
 @export var dive_speed := 18.0  # top speed in a dive
 @export var glide_drag := 2.0  # pulls speed back towards glide_speed
-@export var glide_turn := 16.0  # how quickly the glide follows the camera
+## How fast the glide turns to follow the camera, in radians per second.
+@export var glide_turn_rate := 2.5
+## At high speed the turn gets faster so a pull-out always takes about this
+## many metres. Lower = tighter pull-outs.
+@export var pull_out_radius := 3.5
 @export var dive_angle := 0.6  # pointing further down than this tucks the wings
 
 @export_group("Smoothing")
@@ -193,16 +197,29 @@ func _glide(delta: float) -> void:
 	var dir := Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, pitch) * Vector3.FORWARD
 	if state != State.GLIDE and state != State.DIVE:
 		_glide_speed = clampf(velocity.length(), glide_speed * 0.6, dive_speed)
-	_glide_speed += -dir.y * gravity * delta
-	_glide_speed = move_toward(_glide_speed, glide_speed, glide_drag * delta)
-	_glide_speed = clampf(_glide_speed, glide_min_speed, dive_speed)
 	var diving := pitch < -dive_angle
 	if not diving:
 		_change_stamina(-glide_drain * delta)  # a tucked dive is free
 	var speed := _glide_speed * (boost_multiplier if boosting else 1.0)
 	var sink := 0.0 if diving else glide_fall_speed
-	var target := dir * speed + Vector3.DOWN * sink
-	velocity = velocity.move_toward(target, glide_turn * delta)
+	var target_dir := (dir * speed + Vector3.DOWN * sink).normalized()
+
+	# Turn the flight path towards the camera direction at a set rate, keeping
+	# the speed, so pulling out of a dive swoops instead of braking.
+	var current_speed := velocity.length()
+	var current_dir := velocity / current_speed if current_speed > 0.5 else target_dir
+	var angle := current_dir.angle_to(target_dir)
+	var turn := maxf(glide_turn_rate, current_speed / pull_out_radius) * delta
+	var new_dir := target_dir
+	if angle > turn:
+		new_dir = current_dir.slerp(target_dir, turn / angle).normalized()
+
+	# Speed follows the actual flight path: heading down gains speed, heading
+	# up trades it for height, and drag eases it back to the normal glide.
+	_glide_speed += -new_dir.y * gravity * delta
+	_glide_speed = move_toward(_glide_speed, glide_speed, glide_drag * delta)
+	_glide_speed = clampf(_glide_speed, glide_min_speed, dive_speed)
+	velocity = new_dir * _glide_speed * (boost_multiplier if boosting else 1.0)
 
 
 func _glide_pitch() -> float:
