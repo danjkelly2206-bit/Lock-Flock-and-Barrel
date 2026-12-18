@@ -1,0 +1,15 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/park.gd" id="1_park"]
+[ext_resource type="PackedScene" path="res://scenes/pigeon.tscn" id="2_pigeon"]
+[ext_resource type="Script" path="res://scripts/hud.gd" id="3_hud"]
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_park")
+
+[node name="Pigeon" parent="." instance=ExtResource("2_pigeon")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, 8)
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("3_hud")
+pigeon_path = NodePath("../Pigeon")
