@@ -1,0 +1,32 @@
+# --- Godot 4 ---
+# Godot regenerates this cache folder, so it's never committed.
+.godot/
+# Godot 3 cache, in case older assets are imported
+.import/
+# Export settings can hold signing passwords and paths
+export_presets.cfg
+export_credentials.cfg
+# Build output
+/builds/
+*.translation
+# Mono/C# build files (only if C# is ever used)
+.mono/
+data_*/
+mono_crash.*.json
+
+# --- Obsidian vault (notes/) ---
+# Changes every time the vault is opened
+notes/.obsidian/workspace.json
+notes/.obsidian/workspace-mobile.json
+# Plugin code can be reinstalled; plugin session data stays private
+notes/.obsidian/plugins/
+notes/.claudian/
+# Obsidian's trash folder
+notes/.trash/
+
+# --- System and editor files ---
+Thumbs.db
+desktop.ini
+.DS_Store
+*.tmp
+.vscode/
