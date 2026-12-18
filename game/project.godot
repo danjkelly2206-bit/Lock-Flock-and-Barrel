@@ -1,5 +1,10 @@
 ; Engine configuration file.
-; Edit it through Project > Project Settings in the Godot editor.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
 
 config_version=5
 
@@ -14,7 +19,3 @@ config/features=PackedStringArray("4.8", "Forward Plus")
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
-
-[physics]
-
-common/physics_ticks_per_second=60

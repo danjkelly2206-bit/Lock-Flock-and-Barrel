@@ -12,12 +12,15 @@ Made with **Godot 4.8** (the editor is at `C:\dev\Godot\Godot_v4.8-stable_win64.
 |---|---|
 | WASD / arrows | Walk (quiet, free) or steer in the air |
 | Mouse | Look around |
-| Space | Hop on the ground. In the air: flap (loud, costs 12 stamina) |
+| Space | Tap to hop. Hold in the air to climb (loud, drains stamina) |
+| Hold left click | Boost: faster on the ground and in the air (drains stamina) |
 | Hold Shift | Glide (slow fall, drains stamina slowly) |
 | E | Perch on a yellow disc nearby. E or Space again to take off |
 | Esc | Free the mouse (click the game to grab it again) |
 
-Stamina refills slowly on the ground and fast on a perch. Falling off the map puts you back at the start.
+Stamina (200 for now) refills on the ground when not boosting, and fast on a perch. Falling off the map puts you back at the start.
+
+Movement is smoothed like an analogue stick: the keys tilt a virtual stick gradually, and the pigeon speeds up, slows down and turns gradually. Change how it feels with the **Smoothing** numbers on the Pigeon node (higher = snappier).
 
 ## Files
 | File | What it does |

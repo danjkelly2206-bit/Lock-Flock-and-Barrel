@@ -20,10 +20,21 @@ func _run() -> void:
 
 	var start: Vector3 = p.global_position
 	Input.action_press("move_forward")
+	await _frames(3)
+	_check(_flat_speed(p) < p.walk_speed * 0.5, "speeds up gradually, like a stick")
 	await _frames(30)
-	Input.action_release("move_forward")
 	_check(p.global_position.distance_to(start) > 0.5, "walks forward")
 	_check(p.noise < 0.1, "walking is quiet")
+	var walk_speed: float = _flat_speed(p)
+	var stamina_before_boost: float = p.stamina
+	Input.action_press("boost")
+	await _frames(40)
+	_check(_flat_speed(p) > walk_speed * 1.4, "holding click boosts speed")
+	_check(p.stamina < stamina_before_boost, "boosting costs stamina")
+	Input.action_release("boost")
+	Input.action_release("move_forward")
+	await _frames(3)
+	_check(_flat_speed(p) > 0.2, "slows down gradually")
 
 	await _frames(10)
 	var ground_y: float = p.global_position.y
@@ -32,10 +43,14 @@ func _run() -> void:
 	_check(p.state_name() == "In the air" and p.global_position.y > ground_y + 0.1, "hops")
 
 	var before: float = p.stamina
-	await _tap("jump")
-	await _frames(2)  # a simulated press is seen one physics frame later
-	_check(p.stamina < before, "flapping costs stamina")
-	_check(p.noise > 0.5, "flapping is loud")
+	var height_before: float = p.global_position.y
+	Input.action_press("jump")
+	await _frames(45)
+	_check(p.state_name() == "Climbing", "climbs while Space is held")
+	_check(p.global_position.y > height_before + 1.5, "holding Space gains height")
+	_check(p.stamina < before, "climbing costs stamina")
+	_check(p.noise > 0.5, "climbing is loud")
+	Input.action_release("jump")
 
 	Input.action_press("glide")
 	await _frames(30)
@@ -43,7 +58,7 @@ func _run() -> void:
 	_check(p.velocity.y >= -p.glide_fall_speed - 0.01, "gliding limits falling speed")
 	Input.action_release("glide")
 
-	await _frames(180)
+	await _frames(300)
 	_check(p.state_name() == "Walking", "lands again")
 
 	var perch: Node3D = get_nodes_in_group("perch")[0]
@@ -64,6 +79,10 @@ func _run() -> void:
 
 	print("RESULT: %s" % ("PASS" if _failures == 0 else "FAIL (%d checks failed)" % _failures))
 	quit(1 if _failures > 0 else 0)
+
+
+func _flat_speed(p: Node) -> float:
+	return Vector2(p.velocity.x, p.velocity.z).length()
 
 
 func _frames(count: int) -> void:

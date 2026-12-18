@@ -41,7 +41,7 @@ func _ready() -> void:
 	box.add_child(_prompt_label)
 
 	var help := Label.new()
-	help.text = "WASD move   Mouse look   Space hop/flap\nHold Shift glide   E perch   Esc free mouse"
+	help.text = "WASD move   Mouse look   Space hop, hold to climb\nHold click boost   Hold Shift glide   E perch   Esc free mouse"
 	help.add_theme_font_size_override("font_size", 12)
 	box.add_child(help)
 
@@ -52,7 +52,8 @@ func _process(_delta: float) -> void:
 	_stamina_bar.max_value = _pigeon.max_stamina
 	_stamina_bar.value = _pigeon.stamina
 	var noise_text := "loud" if _pigeon.noise > 0.5 else "quiet"
-	_state_label.text = "%s   Noise: %s" % [_pigeon.state_name(), noise_text]
+	var boost_text := "   Boosting" if _pigeon.boosting else ""
+	_state_label.text = "%s%s   Noise: %s" % [_pigeon.state_name(), boost_text, noise_text]
 	if _pigeon.state_name() == "Perched":
 		_prompt_label.text = "Space or E: take off"
 	elif _pigeon.nearest_perch_in_range() != null:

@@ -1,26 +1,42 @@
 extends CharacterBody3D
-## Flight-test pigeon: walk, hop, flap, glide and perch, with stamina.
-## Walking is quiet and free. Flapping is loud and costs stamina.
-## Gliding drains stamina slowly. Standing and perching refill it.
+## Flight-test pigeon: walk, hop, climb, boost, glide and perch, with stamina.
+## Walking is quiet and free. Holding Space climbs and holding the left mouse
+## button boosts: both are loud and drain stamina. Gliding drains it slowly.
+## Standing still and perching refill it.
+##
+## Movement is smoothed like an analogue stick: keys push a virtual stick that
+## moves gradually, and the pigeon speeds up, slows down and turns gradually.
 
-enum State { GROUND, AIR, GLIDE, PERCHED }
-const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched"]
+enum State { GROUND, AIR, GLIDE, PERCHED, CLIMB }
+const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing"]
 
 @export_group("Movement")
 @export var walk_speed := 2.5
 @export var air_speed := 5.0
 @export var glide_speed := 7.5
+@export var boost_multiplier := 1.8
 @export var hop_velocity := 4.0
-@export var flap_velocity := 5.0
+@export var climb_speed := 4.5  # upward speed while Space is held
+@export var climb_accel := 14.0
 @export var gravity := 14.0
 @export var glide_fall_speed := 1.2
 
+@export_group("Smoothing")
+## How fast the virtual stick moves (full tilt in about 1/value seconds).
+@export var stick_speed := 5.0
+@export var ground_accel := 12.0
+@export var ground_decel := 9.0
+@export var air_accel := 6.0
+@export var air_decel := 2.5
+@export var turn_speed := 7.0
+
 @export_group("Stamina")
-@export var max_stamina := 100.0
-@export var flap_cost := 12.0
+@export var max_stamina := 200.0
+@export var climb_drain := 22.0  # per second
+@export var boost_drain := 16.0  # per second
 @export var glide_drain := 6.0  # per second
-@export var ground_regen := 12.0  # per second
-@export var perch_regen := 40.0  # per second
+@export var ground_regen := 15.0  # per second
+@export var perch_regen := 50.0  # per second
 
 @export_group("Perching")
 @export var perch_range := 2.5
@@ -28,14 +44,15 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched"]
 @export_group("Camera")
 @export var mouse_sensitivity := 0.003
 
-var stamina := 100.0
+var stamina := 200.0
 var state: State = State.GROUND
 var current_perch: Node3D = null
 var noise := 0.0  # 0 = quiet, 1 = loud. Guards will use this later.
+var boosting := false
 
+var _stick := Vector2.ZERO
 var _yaw := 0.0
 var _pitch := -0.35
-var _flap_timer := 0.0
 var _spawn_position := Vector3.ZERO
 
 @onready var _model: Node3D = $Model
@@ -69,8 +86,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var move_dir := Basis(Vector3.UP, _yaw) * Vector3(input_dir.x, 0.0, input_dir.y)
+	# Virtual analogue stick: glides towards the keys instead of snapping.
+	var raw := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	_stick = _stick.move_toward(raw, stick_speed * delta)
+	var move_dir := Basis(Vector3.UP, _yaw) * Vector3(_stick.x, 0.0, _stick.y)
+
 	if state == State.PERCHED:
 		_physics_perched(delta, move_dir)
 	else:
@@ -84,41 +104,58 @@ func _physics_process(delta: float) -> void:
 
 func _physics_moving(delta: float, move_dir: Vector3) -> void:
 	var on_floor := is_on_floor()
-	var gliding := not on_floor and Input.is_action_pressed("glide") and stamina > 0.0
+	var has_stamina := stamina > 0.0
+	var climbing := not on_floor and Input.is_action_pressed("jump") and has_stamina
+	var gliding := not on_floor and not climbing and Input.is_action_pressed("glide") and has_stamina
+	boosting = Input.is_action_pressed("boost") and has_stamina and move_dir.length() > 0.1
 
-	if Input.is_action_just_pressed("jump"):
-		if on_floor:
-			velocity.y = hop_velocity
-			noise = maxf(noise, 0.3)
-		elif stamina >= flap_cost:
-			velocity.y = flap_velocity
-			_change_stamina(-flap_cost)
-			noise = 1.0
-			_flap_timer = 0.35
-
-	if gliding:
+	# Vertical movement
+	if on_floor and Input.is_action_just_pressed("jump"):
+		velocity.y = hop_velocity
+		noise = maxf(noise, 0.3)
+	elif climbing:
+		velocity.y = move_toward(velocity.y, climb_speed, climb_accel * delta)
+		_change_stamina(-climb_drain * delta)
+		noise = 1.0
+	elif gliding:
 		velocity.y = maxf(velocity.y - gravity * delta, -glide_fall_speed)
 		_change_stamina(-glide_drain * delta)
 	else:
 		velocity.y -= gravity * delta
 
+	# Horizontal movement: accelerate towards the target speed.
 	var speed := walk_speed
 	if not on_floor:
 		speed = glide_speed if gliding else air_speed
+	if boosting:
+		speed *= boost_multiplier
+		_change_stamina(-boost_drain * delta)
+		noise = maxf(noise, 0.6)
 	var target := move_dir * speed
 	if gliding and move_dir.length() < 0.1:
 		# With no input, a glide carries on in the direction the pigeon faces.
 		var forward := -_model.global_transform.basis.z
 		forward.y = 0.0
 		target = forward.normalized() * glide_speed
-	var weight := clampf((10.0 if on_floor else 3.0) * delta, 0.0, 1.0)
-	velocity.x = lerpf(velocity.x, target.x, weight)
-	velocity.z = lerpf(velocity.z, target.z, weight)
+	var flat := Vector2(velocity.x, velocity.z)
+	var flat_target := Vector2(target.x, target.z)
+	var speeding_up := flat_target.length() > flat.length() - 0.01
+	var rate := 0.0
+	if on_floor:
+		rate = ground_accel if speeding_up else ground_decel
+	else:
+		rate = air_accel if speeding_up else air_decel
+	flat = flat.move_toward(flat_target, rate * delta)
+	velocity.x = flat.x
+	velocity.z = flat.y
 	move_and_slide()
 
 	if is_on_floor():
-		_change_stamina(ground_regen * delta)
+		if not boosting:
+			_change_stamina(ground_regen * delta)
 		state = State.GROUND
+	elif climbing:
+		state = State.CLIMB
 	else:
 		state = State.GLIDE if gliding else State.AIR
 
@@ -130,6 +167,7 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 
 func _physics_perched(delta: float, move_dir: Vector3) -> void:
 	velocity = Vector3.ZERO
+	boosting = false
 	global_position = current_perch.global_position
 	_change_stamina(perch_regen * delta)
 	if Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("perch"):
@@ -176,21 +214,27 @@ func _respawn() -> void:
 
 
 func _animate(delta: float) -> void:
+	# Turn smoothly towards the direction of travel.
 	var flat := Vector3(velocity.x, 0.0, velocity.z)
 	if flat.length() > 0.3:
 		var target_yaw := atan2(-flat.x, -flat.z)
-		_model.rotation.y = lerp_angle(_model.rotation.y, target_yaw, clampf(10.0 * delta, 0.0, 1.0))
+		_model.rotation.y = lerp_angle(_model.rotation.y, target_yaw, clampf(turn_speed * delta, 0.0, 1.0))
+	# Lean forward a little when going fast in the air.
+	var lean := 0.0 if is_on_floor() else -clampf(flat.length() / (glide_speed * boost_multiplier), 0.0, 1.0) * 0.35
+	_model.rotation.x = lerpf(_model.rotation.x, lean, clampf(6.0 * delta, 0.0, 1.0))
 
-	_flap_timer = maxf(_flap_timer - delta, 0.0)
 	var sweep := 1.4  # folded: wings swept back along the body
 	var lift := 0.0
 	match state:
+		State.CLIMB:
+			sweep = 0.0
+			lift = sin(Time.get_ticks_msec() * 0.03) * 0.7  # flapping
 		State.GLIDE:
 			sweep = 0.0  # spread out flat
 			lift = -0.1
 		State.AIR:
-			sweep = 0.0 if _flap_timer > 0.0 else 0.4
-			lift = sin(Time.get_ticks_msec() * 0.03) * 0.7 if _flap_timer > 0.0 else 0.2
+			sweep = 0.4
+			lift = 0.2
 	var weight := clampf(20.0 * delta, 0.0, 1.0)
 	_left_wing.rotation.y = lerpf(_left_wing.rotation.y, sweep, weight)
 	_left_wing.rotation.z = lerpf(_left_wing.rotation.z, lift, weight)
@@ -200,7 +244,7 @@ func _animate(delta: float) -> void:
 
 func _update_camera(delta: float) -> void:
 	var target := global_position + Vector3(0, 0.6, 0)
-	_camera_rig.global_position = _camera_rig.global_position.lerp(target, clampf(12.0 * delta, 0.0, 1.0))
+	_camera_rig.global_position = _camera_rig.global_position.lerp(target, clampf(10.0 * delta, 0.0, 1.0))
 	_camera_rig.rotation = Vector3(_pitch, _yaw, 0.0)
 
 
@@ -212,6 +256,11 @@ func _setup_input() -> void:
 	_add_action("jump", [KEY_SPACE])
 	_add_action("glide", [KEY_SHIFT])
 	_add_action("perch", [KEY_E])
+	if not InputMap.has_action("boost"):
+		InputMap.add_action("boost")
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		InputMap.action_add_event("boost", click)
 
 
 func _add_action(action: StringName, keys: Array) -> void:
