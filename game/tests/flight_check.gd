@@ -52,11 +52,29 @@ func _run() -> void:
 	_check(p.noise > 0.5, "climbing is loud")
 	Input.action_release("jump")
 
+	p._yaw = 0.0
+	p._pitch = -p.glide_pitch_offset  # resting camera angle = level glide
 	Input.action_press("glide")
-	await _frames(30)
+	await _frames(40)
 	_check(p.state_name() == "Gliding", "glides while Shift is held")
-	_check(p.velocity.y >= -p.glide_fall_speed - 0.01, "gliding limits falling speed")
+	_check(p.velocity.y > -2.5, "a level glide falls slowly")
+	_check(p.velocity.z < -3.0, "glides where the camera points (forward)")
+
+	p._yaw = PI / 2.0  # camera turned to face left (-X)
+	await _frames(40)
+	_check(p.velocity.x < -3.0 and absf(p.velocity.z) < 2.0, "turning the camera steers the glide")
+
+	p.global_position.y += 20.0  # room to dive
+	var glide_speed_now: float = p.velocity.length()
+	var stamina_before_dive: float = p.stamina
+	p._pitch = -1.4  # camera looking steeply down
+	await _frames(40)
+	_check(p.state_name() == "Diving", "looking down tucks into a dive")
+	_check(p.velocity.y < -6.0, "a dive heads steeply down")
+	_check(p.velocity.length() > glide_speed_now + 2.0, "a dive speeds up")
+	_check(p.stamina >= stamina_before_dive - 0.01, "diving costs no stamina")
 	Input.action_release("glide")
+	p._pitch = -0.35
 
 	await _frames(300)
 	_check(p.state_name() == "Walking", "lands again")

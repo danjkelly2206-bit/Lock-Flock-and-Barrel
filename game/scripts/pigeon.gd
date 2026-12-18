@@ -7,8 +7,8 @@ extends CharacterBody3D
 ## Movement is smoothed like an analogue stick: keys push a virtual stick that
 ## moves gradually, and the pigeon speeds up, slows down and turns gradually.
 
-enum State { GROUND, AIR, GLIDE, PERCHED, CLIMB }
-const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing"]
+enum State { GROUND, AIR, GLIDE, PERCHED, CLIMB, DIVE }
+const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing", "Diving"]
 
 @export_group("Movement")
 @export var walk_speed := 2.5
@@ -20,6 +20,16 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing"]
 @export var climb_accel := 14.0
 @export var gravity := 14.0
 @export var glide_fall_speed := 1.2
+
+@export_group("Gliding")
+## Gliding flies where the camera points. The camera normally looks a bit down
+## at the pigeon, so this much pitch is added to make that resting angle level.
+@export var glide_pitch_offset := 0.35
+@export var glide_min_speed := 3.0
+@export var dive_speed := 18.0  # top speed in a dive
+@export var glide_drag := 2.0  # pulls speed back towards glide_speed
+@export var glide_turn := 16.0  # how quickly the glide follows the camera
+@export var dive_angle := 0.6  # pointing further down than this tucks the wings
 
 @export_group("Smoothing")
 ## How fast the virtual stick moves (full tilt in about 1/value seconds).
@@ -51,6 +61,7 @@ var noise := 0.0  # 0 = quiet, 1 = loud. Guards will use this later.
 var boosting := false
 
 var _stick := Vector2.ZERO
+var _glide_speed := 0.0
 var _yaw := 0.0
 var _pitch := -0.35
 var _spawn_position := Vector3.ZERO
@@ -77,7 +88,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var motion := event as InputEventMouseMotion
 		_yaw -= motion.relative.x * mouse_sensitivity
-		_pitch = clampf(_pitch - motion.relative.y * mouse_sensitivity, -1.2, 0.5)
+		_pitch = clampf(_pitch - motion.relative.y * mouse_sensitivity, -1.4, 0.5)
 	elif event.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.is_pressed() \
@@ -107,7 +118,7 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 	var has_stamina := stamina > 0.0
 	var climbing := not on_floor and Input.is_action_pressed("jump") and has_stamina
 	var gliding := not on_floor and not climbing and Input.is_action_pressed("glide") and has_stamina
-	boosting = Input.is_action_pressed("boost") and has_stamina and move_dir.length() > 0.1
+	boosting = Input.is_action_pressed("boost") and has_stamina and (move_dir.length() > 0.1 or gliding)
 
 	# Vertical movement
 	if on_floor and Input.is_action_just_pressed("jump"):
@@ -118,8 +129,7 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 		_change_stamina(-climb_drain * delta)
 		noise = 1.0
 	elif gliding:
-		velocity.y = maxf(velocity.y - gravity * delta, -glide_fall_speed)
-		_change_stamina(-glide_drain * delta)
+		pass  # handled below in _glide()
 	else:
 		velocity.y -= gravity * delta
 
@@ -132,11 +142,6 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 		_change_stamina(-boost_drain * delta)
 		noise = maxf(noise, 0.6)
 	var target := move_dir * speed
-	if gliding and move_dir.length() < 0.1:
-		# With no input, a glide carries on in the direction the pigeon faces.
-		var forward := -_model.global_transform.basis.z
-		forward.y = 0.0
-		target = forward.normalized() * glide_speed
 	var flat := Vector2(velocity.x, velocity.z)
 	var flat_target := Vector2(target.x, target.z)
 	var speeding_up := flat_target.length() > flat.length() - 0.01
@@ -145,9 +150,12 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 		rate = ground_accel if speeding_up else ground_decel
 	else:
 		rate = air_accel if speeding_up else air_decel
-	flat = flat.move_toward(flat_target, rate * delta)
-	velocity.x = flat.x
-	velocity.z = flat.y
+	if gliding:
+		_glide(delta)
+	else:
+		flat = flat.move_toward(flat_target, rate * delta)
+		velocity.x = flat.x
+		velocity.z = flat.y
 	move_and_slide()
 
 	if is_on_floor():
@@ -156,8 +164,10 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 		state = State.GROUND
 	elif climbing:
 		state = State.CLIMB
+	elif gliding:
+		state = State.DIVE if _glide_pitch() < -dive_angle else State.GLIDE
 	else:
-		state = State.GLIDE if gliding else State.AIR
+		state = State.AIR
 
 	if Input.is_action_just_pressed("perch"):
 		var perch := nearest_perch_in_range()
@@ -174,6 +184,29 @@ func _physics_perched(delta: float, move_dir: Vector3) -> void:
 		current_perch = null
 		velocity = move_dir * air_speed + Vector3.UP * hop_velocity
 		state = State.AIR
+
+
+## Glide in the direction the camera points. Pointing down speeds you up,
+## pointing up slows you down, and pointing steeply down tucks into a dive.
+func _glide(delta: float) -> void:
+	var pitch := _glide_pitch()
+	var dir := Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, pitch) * Vector3.FORWARD
+	if state != State.GLIDE and state != State.DIVE:
+		_glide_speed = clampf(velocity.length(), glide_speed * 0.6, dive_speed)
+	_glide_speed += -dir.y * gravity * delta
+	_glide_speed = move_toward(_glide_speed, glide_speed, glide_drag * delta)
+	_glide_speed = clampf(_glide_speed, glide_min_speed, dive_speed)
+	var diving := pitch < -dive_angle
+	if not diving:
+		_change_stamina(-glide_drain * delta)  # a tucked dive is free
+	var speed := _glide_speed * (boost_multiplier if boosting else 1.0)
+	var sink := 0.0 if diving else glide_fall_speed
+	var target := dir * speed + Vector3.DOWN * sink
+	velocity = velocity.move_toward(target, glide_turn * delta)
+
+
+func _glide_pitch() -> float:
+	return clampf(_pitch + glide_pitch_offset, -1.45, 0.4)
 
 
 ## Returns the closest perch within reach, or null.
@@ -219,8 +252,13 @@ func _animate(delta: float) -> void:
 	if flat.length() > 0.3:
 		var target_yaw := atan2(-flat.x, -flat.z)
 		_model.rotation.y = lerp_angle(_model.rotation.y, target_yaw, clampf(turn_speed * delta, 0.0, 1.0))
-	# Lean forward a little when going fast in the air.
-	var lean := 0.0 if is_on_floor() else -clampf(flat.length() / (glide_speed * boost_multiplier), 0.0, 1.0) * 0.35
+	# Gliding and diving: point the body along the flight path.
+	# Otherwise lean forward a little when going fast in the air.
+	var lean := 0.0
+	if state == State.GLIDE or state == State.DIVE:
+		lean = clampf(atan2(velocity.y, maxf(flat.length(), 0.1)), -1.3, 0.6)
+	elif not is_on_floor():
+		lean = -clampf(flat.length() / (glide_speed * boost_multiplier), 0.0, 1.0) * 0.35
 	_model.rotation.x = lerpf(_model.rotation.x, lean, clampf(6.0 * delta, 0.0, 1.0))
 
 	var sweep := 1.4  # folded: wings swept back along the body
@@ -232,6 +270,9 @@ func _animate(delta: float) -> void:
 		State.GLIDE:
 			sweep = 0.0  # spread out flat
 			lift = -0.1
+		State.DIVE:
+			sweep = 1.5  # tucked tight against the body
+			lift = 0.0
 		State.AIR:
 			sweep = 0.4
 			lift = 0.2
