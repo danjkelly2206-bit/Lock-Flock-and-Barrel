@@ -22,7 +22,6 @@ Back to [[00 Home]]
 - [ ] Art style: low-poly, cartoony, or something else?
 
 ## Decide later
-- [ ] Final name. *The Crumb Family* is only a working title. See [[11 Name ideas]].
 - [ ] Is the player a pigeon character (the heir) or an unseen boss?
 - [ ] Are there night heists?
 - [ ] Is the beta an earlier test build that comes before the demo?
@@ -32,6 +31,7 @@ Back to [[00 Home]]
 
 ## Already decided
 - [x] Crime family with a silly edge (2026-12-17)
+- [x] Name: *Lock, Flock and Barrel*. Check Steam and trademarks before the store page. See [[11 Name ideas]] (2026-12-18)
 - [x] Engine: Godot 4 (2026-12-17)
 - [x] Mouse and keyboard first (2026-12-18)
 - [x] The map shows locations, and squirrels scout them. Heists start in stealth, then Scatter or Swarm. The map is top-down and heists are 3D. The hideout is lobby-style menus. Heists use in-game time. See [[01b Feedback 2]] (2026-12-18)

@@ -1,6 +1,6 @@
-# Pigeon heist game
+# Lock, Flock and Barrel
 
-Working title: *The Crumb Family*. A single-player 3D stealth heist game about a pigeon crime family, made in Godot 4.
+A single-player 3D stealth heist game about a pigeon crime family, made in Godot 4.
 
 ## Folders
 | Folder | What's in it |

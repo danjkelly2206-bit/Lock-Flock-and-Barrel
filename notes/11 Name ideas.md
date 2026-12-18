@@ -7,7 +7,7 @@ updated: 2026-12-18
 
 Back to [[00 Home]] · Related: [[06 Story, tone and theme]], [[09 Similar games]], [[10 Open questions]]
 
-100 options for the final name. *The Crumb Family* is the working title. None of these have been checked for Steam, trademark or domain availability. Names with ⭐ are my picks. All Godfather puns are left out because *The Godfeather* already exists.
+100 options for the final name. **The chosen name is *Lock, Flock and Barrel* (2026-12-18).** None of these have been checked for Steam, trademark or domain availability. Names with ⭐ are my picks. All Godfather puns are left out because *The Godfeather* already exists.
 
 ## Crime family and mafia
 1. The Crumb Family 
@@ -42,7 +42,7 @@ Back to [[00 Home]] · Related: [[06 Story, tone and theme]], [[09 Similar games
 28. The Bench Job
 29. The Great Crumb Robbery
 30. Flock's Eleven
-31. ⭐ Lock, Flock & Barrel (this is the current working title)
+31. ⭐ Lock, Flock & Barrel (chosen as the final name)
 32. Smash & Flap
 33. Snatch & Flap
 34. Swoop & Loot

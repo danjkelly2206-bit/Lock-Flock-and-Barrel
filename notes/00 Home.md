@@ -3,9 +3,9 @@ tags: [pigeon-game, home]
 status: rough draft
 updated: 2026-12-17
 ---
-# Pigeon heist game: home
+# Lock, Flock and Barrel: home
 
-**Working title:** *The Crumb Family* (not checked to see if it's taken)
+**Name:** *Lock, Flock and Barrel* (chosen 2026-12-18; not yet checked on Steam or for trademarks)
 
 > [!summary] Pitch
 > Run a pigeon crime family. Plan heists, pick a crew of specialist birds and street animals, and steal your way across the city without getting netted.
