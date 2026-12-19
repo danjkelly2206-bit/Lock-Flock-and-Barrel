@@ -14,6 +14,7 @@ Made with **Godot 4.8** (the editor is at `C:\dev\Godot\Godot_v4.8-stable_win64.
 | Mouse | Look around |
 | Space | Tap to hop. Hold in the air to climb (loud, drains stamina) |
 | Hold left click | Boost: faster on the ground and in the air (drains stamina) |
+| Hold right click | Nose dive: point almost straight down, whatever the camera does (free). Let go with Shift held to pull out into a glide |
 | Hold Shift | Glide where the camera points (drains stamina slowly). Look down to speed up, look steeply down to tuck into a dive (free, fast), look up to slow down. Look level again to pull out: the pigeon swoops and keeps its speed, so a dive can carry you back up |
 | E | Perch on a yellow disc nearby. E or Space again to take off |
 | Esc | Free the mouse (click the game to grab it again) |

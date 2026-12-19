@@ -108,9 +108,28 @@ func _run() -> void:
 	await _frames(5)
 	_check(not p.glide_flapping, "looking level stops the flapping")
 	Input.action_release("boost")
-	Input.action_release("glide")
-	p._pitch = -0.35
 
+	# Right click: nose dive, whatever the camera is doing.
+	p.global_position.y += 30.0
+	await _frames(30)
+	var stamina_before_nose: float = p.stamina
+	Input.action_press("nose_dive")
+	await _frames(30)
+	var nose_speed: float = p.velocity.length()
+	_check(p.state_name() == "Diving", "right click nose dives while gliding")
+	_check(p.velocity.y < -0.9 * nose_speed, "the nose dive points almost straight down")
+	_check(p.stamina >= stamina_before_nose - 0.01, "nose diving costs no stamina")
+	Input.action_release("nose_dive")
+	await _frames(30)
+	_check(p.state_name() == "Gliding" and p.velocity.y > -2.0, "letting go with Shift held pulls out")
+	Input.action_release("glide")
+	p.global_position.y += 20.0
+	await _frames(5)
+	Input.action_press("nose_dive")
+	await _frames(20)
+	_check(p.state_name() == "Diving", "right click nose dives without Shift too")
+	Input.action_release("nose_dive")
+	p._pitch = -0.35
 	await _frames(300)
 	_check(p.state_name() == "Walking", "lands again")
 

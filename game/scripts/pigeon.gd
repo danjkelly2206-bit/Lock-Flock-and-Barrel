@@ -36,6 +36,9 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 ## How much of the boost applies to upward speed while gliding (1 = all of it,
 ## 0 = none). Horizontal speed always gets the full boost.
 @export var glide_boost_lift := 0.75
+## Holding right click points the pigeon almost straight down, whatever the
+## camera is doing. This is how fast it tips over into that dive.
+@export var nose_dive_turn_rate := 6.0
 @export var dive_angle := 0.6  # pointing further down than this tucks the wings
 
 @export_group("Smoothing")
@@ -125,7 +128,9 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 	var on_floor := is_on_floor()
 	var has_stamina := stamina > 0.0
 	var climbing := not on_floor and Input.is_action_pressed("jump") and has_stamina
-	var gliding := not on_floor and not climbing and Input.is_action_pressed("glide") and has_stamina
+	var nose_diving := not on_floor and not climbing and Input.is_action_pressed("nose_dive")
+	var gliding := not on_floor and not climbing \
+			and (nose_diving or (Input.is_action_pressed("glide") and has_stamina))
 	boosting = Input.is_action_pressed("boost") and has_stamina and (move_dir.length() > 0.1 or gliding)
 
 	# Vertical movement
@@ -217,7 +222,10 @@ func _glide(delta: float) -> void:
 		# Turn on the un-boosted path so the boost is not counted twice.
 		current_speed /= boost_multiplier
 	var angle := current_dir.angle_to(target_dir)
-	var turn := maxf(glide_turn_rate, current_speed / pull_out_radius) * delta
+	var turn_rate := maxf(glide_turn_rate, current_speed / pull_out_radius)
+	if Input.is_action_pressed("nose_dive"):
+		turn_rate = maxf(turn_rate, nose_dive_turn_rate)
+	var turn := turn_rate * delta
 	var new_dir := target_dir
 	if angle > turn:
 		new_dir = current_dir.slerp(target_dir, turn / angle).normalized()
@@ -242,6 +250,8 @@ func _glide(delta: float) -> void:
 
 
 func _glide_pitch() -> float:
+	if Input.is_action_pressed("nose_dive"):
+		return -1.5  # almost straight down (exactly straight down loses the heading)
 	return clampf(_pitch + glide_pitch_offset, -1.45, 0.4)
 
 
@@ -335,11 +345,17 @@ func _setup_input() -> void:
 	_add_action("jump", [KEY_SPACE])
 	_add_action("glide", [KEY_SHIFT])
 	_add_action("perch", [KEY_E])
-	if not InputMap.has_action("boost"):
-		InputMap.add_action("boost")
-		var click := InputEventMouseButton.new()
-		click.button_index = MOUSE_BUTTON_LEFT
-		InputMap.action_add_event("boost", click)
+	_add_mouse_action("boost", MOUSE_BUTTON_LEFT)
+	_add_mouse_action("nose_dive", MOUSE_BUTTON_RIGHT)
+
+
+func _add_mouse_action(action: StringName, button: MouseButton) -> void:
+	if InputMap.has_action(action):
+		return
+	InputMap.add_action(action)
+	var click := InputEventMouseButton.new()
+	click.button_index = button
+	InputMap.action_add_event(action, click)
 
 
 func _add_action(action: StringName, keys: Array) -> void:

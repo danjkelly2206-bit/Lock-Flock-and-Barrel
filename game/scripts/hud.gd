@@ -41,7 +41,7 @@ func _ready() -> void:
 	box.add_child(_prompt_label)
 
 	var help := Label.new()
-	help.text = "WASD move   Mouse look   Space hop, hold to climb\nHold click boost   Hold Shift glide   E perch   Esc free mouse"
+	help.text = "WASD move   Mouse look   Space hop, hold to climb\nHold click boost   Hold right click nose dive\nHold Shift glide   E perch   Esc free mouse"
 	help.add_theme_font_size_override("font_size", 12)
 	box.add_child(help)
 
