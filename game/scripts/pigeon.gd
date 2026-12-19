@@ -79,6 +79,8 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 @export var bounce_velocity := 4.5  # upward kick; about 0.7 m of height
 @export var flutter_sink := 1.0  # slow descent while fluttering down
 @export var flutter_speed := 3.5  # how fast WASD can move you while fluttering
+## Looking up while fluttering brakes forward speed this much harder.
+@export_range(0.0, 200.0, 1.0, "suffix:%") var flutter_look_up_brake_percent := 20.0
 ## Touching down faster than this (m/s) counts as a hard landing.
 @export var hard_landing_speed := 6.0
 
@@ -175,7 +177,9 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 	var flaring := not on_floor and not climbing and velocity.y < 0.0 \
 			and Input.is_action_pressed("glide") \
 			and (velocity.length() > flare_min_speed or state == State.FLARE) and _near_ground()
-	var fluttering := state == State.FLUTTER and not on_floor and not climbing
+	# Letting go of Shift ends the flutter: you drop, and can land hard.
+	var fluttering := state == State.FLUTTER and not on_floor and not climbing \
+			and Input.is_action_pressed("glide")
 	if flaring and not fluttering and state != State.FLARE \
 			and velocity.length() > bounce_trigger_speed:
 		fluttering = true  # fast flare: bounce up, then flutter down
@@ -343,7 +347,10 @@ func _flutter(delta: float, move_dir: Vector3) -> void:
 	if move_dir.length() > 0.1:
 		_heading = rotate_toward(_heading, atan2(-move_dir.x, -move_dir.z), air_turn_rate * delta)
 		target_speed = flutter_speed * move_dir.length()
-	var rate := air_accel if target_speed > current else flare_decel
+	var brake := flare_decel
+	if _glide_pitch() > 0.0:
+		brake *= 1.0 + flutter_look_up_brake_percent / 100.0  # looking up brakes harder
+	var rate := air_accel if target_speed > current else brake
 	var flat_speed := move_toward(current, target_speed, rate * delta)
 	velocity.x = -sin(_heading) * flat_speed
 	velocity.z = -cos(_heading) * flat_speed

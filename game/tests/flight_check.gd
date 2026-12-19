@@ -252,6 +252,48 @@ func _run() -> void:
 	_check(flutter_touched and flutter_touch_vy > -1.5, "it flutters down slowly to land")
 	_check(p.stamina >= flutter_stamina - 0.01, "the flutter costs no stamina")
 
+	# Looking up while fluttering brakes 20% harder.
+	var step := 1.0 / 60.0
+	p._heading = 0.0
+	p._pitch = -p.glide_pitch_offset  # level
+	p.velocity = Vector3(0.0, 0.0, -10.0)
+	p._flutter(step, Vector3.ZERO)
+	var level_drop: float = 10.0 - _flat_speed(p)
+	p._pitch = 0.4  # looking up
+	p.velocity = Vector3(0.0, 0.0, -10.0)
+	p._flutter(step, Vector3.ZERO)
+	var up_drop: float = 10.0 - _flat_speed(p)
+	print("      (flutter braking per frame: level %.3f m/s, looking up %.3f m/s)" % [level_drop, up_drop])
+	_check(absf(up_drop / level_drop - 1.2) < 0.01, "looking up brakes the flutter 20% harder")
+	p._pitch = -0.35
+	p.velocity = Vector3.ZERO
+
+	# Letting go of Shift mid-flutter drops the pigeon, and it can land hard.
+	landings.clear()
+	Input.action_press("glide")
+	Input.action_press("nose_dive")
+	p.global_position = Vector3(0.0, 30.0, 25.0)
+	p.velocity = Vector3(0.0, 0.0, -8.0)
+	var released := false
+	var dropped := false
+	for i in 400:
+		await physics_frame
+		if p.state_name() == "Fluttering" and not released:
+			await _frames(15)
+			Input.action_release("glide")
+			Input.action_release("nose_dive")
+			released = true
+			await _frames(2)
+			dropped = p.state_name() == "In the air"
+		if released and p.state_name() == "Walking":
+			break
+	Input.action_release("glide")
+	Input.action_release("nose_dive")
+	_check(released and dropped, "letting go of Shift ends the flutter")
+	_check(landings.size() > 0 and landings[-1][1], "letting go too early can mean a hard landing")
+	if landings.size() > 0:
+		print("      (dropped out of the flutter, landed at %.1f m/s)" % landings[-1][0])
+
 	# The same approach without Shift: no flare, a hard landing.
 	landings.clear()
 	p.global_position = Vector3(0.0, 4.0, 20.0)
