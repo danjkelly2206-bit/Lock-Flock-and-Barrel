@@ -27,7 +27,7 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 @export var glide_pitch_offset := 0.35
 @export var glide_min_speed := 3.0
 @export var dive_speed := 18.0  # top speed in a dive
-@export var glide_drag := 2.0  # pulls speed back towards glide_speed
+@export var glide_drag := 2.5  # pulls speed back towards glide_speed
 ## How fast the glide turns to follow the camera, in radians per second.
 @export var glide_turn_rate := 2.5
 ## At high speed the turn gets faster so a pull-out always takes about this
@@ -36,7 +36,7 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 ## How much of the boost applies to upward speed while gliding, including
 ## swooping up out of a dive. 100% = full boost upwards (a rocket), 0% = boost
 ## only pushes you forward. Forward speed always gets the full boost.
-@export_range(0.0, 100.0, 1.0, "suffix:%") var glide_boost_lift_percent := 30.0
+@export_range(0.0, 100.0, 1.0, "suffix:%") var glide_boost_lift_percent := 20.0
 ## Holding right click points the pigeon almost straight down, whatever the
 ## camera is doing. This is how fast it tips over into that dive.
 @export var nose_dive_turn_rate := 6.0

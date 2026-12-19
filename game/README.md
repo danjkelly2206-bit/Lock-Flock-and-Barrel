@@ -42,15 +42,14 @@ Select the **Pigeon** node in `main.tscn` and change the numbers in the Inspecto
 | Setting | Height regained |
 |---|---|
 | No boost held | 9.1 m |
-| 0% | 11.1 m |
-| 20% | 12.8 m |
-| **30% (current)** | 13.7 m |
-| 40% | 14.9 m |
-| 50% | 16.2 m |
-| 60% | 17.3 m |
-| 75% (before) | 18.2 m |
-| 100% | 20.5 m |
+| 0% | 10.1 m |
+| 10% | 10.9 m |
+| **20% (current)** | 11.8 m |
+| 30% | 13.0 m |
+| 50% | 15.9 m |
+| 100% | 20.2 m |
 
+Measured with `glide_drag` at 2.5.
 ## Running the automated check
 From `C:\dev\PigeonGame`:
 ```
