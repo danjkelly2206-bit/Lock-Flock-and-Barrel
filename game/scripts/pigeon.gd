@@ -7,8 +7,8 @@ extends CharacterBody3D
 ## Movement is smoothed like an analogue stick: keys push a virtual stick that
 ## moves gradually, and the pigeon speeds up, slows down and turns gradually.
 
-enum State { GROUND, AIR, GLIDE, PERCHED, CLIMB, DIVE }
-const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing", "Diving"]
+enum State { GROUND, AIR, GLIDE, PERCHED, CLIMB, DIVE, FLARE }
+const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing", "Diving", "Landing"]
 
 @export_group("Movement")
 @export var walk_speed := 2.5
@@ -48,7 +48,7 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 ## How fast the virtual stick moves (full tilt in about 1/value seconds).
 @export var stick_speed := 5.0
 @export var ground_accel := 12.0
-@export var ground_decel := 9.0
+@export var ground_decel := 12.0  # floor friction when slowing down
 @export var air_accel := 6.0
 @export var air_decel := 2.5
 ## How fast the pigeon turns to face where it is going, in radians per second.
@@ -56,6 +56,18 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 @export var air_turn_rate := 7.0
 ## How quickly the body model catches up with the heading (visual only).
 @export var turn_speed := 20.0
+
+@export_group("Landing")
+## Coming in fast this close to the ground (metres) triggers a landing flare:
+## nose up, wings spread, braking hard. It is automatic and costs no stamina.
+@export var flare_height := 1.0
+@export var flare_min_speed := 5.0  # slower than this lands normally
+@export var flare_decel := 30.0  # how hard the flare brakes forward speed
+## How hard the flare brakes a fall. Very fast falls start flaring higher than
+## flare_height, just high enough to brake down to flare_sink in time.
+@export var flare_fall_brake := 45.0
+@export var flare_target_speed := 1.5  # forward speed it brakes down to
+@export var flare_sink := 1.5  # fastest descent allowed during the flare
 
 @export_group("Stamina")
 @export var max_stamina := 200.0
@@ -82,6 +94,7 @@ var _stick := Vector2.ZERO
 var _glide_speed := 0.0
 var _heading := 0.0  # direction of travel (yaw); always turns the short way round
 var _climb := 0.0  # glide angle up (+) or down (-)
+var _ground_ray: RayCast3D
 var _yaw := 0.0
 var _pitch := -0.35
 var _spawn_position := Vector3.ZERO
@@ -100,6 +113,10 @@ func _ready() -> void:
 	_camera_rig.top_level = true
 	_camera_rig.global_position = global_position + Vector3(0, 0.6, 0)
 	_spring_arm.add_excluded_object(get_rid())
+	_ground_ray = RayCast3D.new()
+	_ground_ray.target_position = Vector3(0.0, -flare_height, 0.0)
+	_ground_ray.add_exception(self)
+	add_child(_ground_ray)
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -141,6 +158,10 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 	var gliding := not on_floor and not climbing \
 			and (nose_diving or (Input.is_action_pressed("glide") and has_stamina))
 	boosting = Input.is_action_pressed("boost") and has_stamina and (move_dir.length() > 0.1 or gliding)
+	var flaring := not on_floor and not climbing and velocity.y < 0.0 \
+			and (velocity.length() > flare_min_speed or state == State.FLARE) and _near_ground()
+	if flaring:
+		boosting = false
 
 	# Vertical movement
 	if on_floor and Input.is_action_just_pressed("jump"):
@@ -150,8 +171,8 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 		velocity.y = move_toward(velocity.y, climb_speed, climb_accel * delta)
 		_change_stamina(-climb_drain * delta)
 		noise = 1.0
-	elif gliding:
-		pass  # handled below in _glide()
+	elif gliding or flaring:
+		pass  # handled below in _glide() or _flare()
 	else:
 		velocity.y -= gravity * delta
 
@@ -172,7 +193,9 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 		rate = ground_accel if speeding_up else ground_decel
 	else:
 		rate = air_accel if speeding_up else air_decel
-	if gliding:
+	if flaring:
+		_flare(delta)
+	elif gliding:
 		_glide(delta)
 	else:
 		glide_flapping = false
@@ -193,6 +216,8 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 		state = State.GROUND
 	elif climbing:
 		state = State.CLIMB
+	elif flaring:
+		state = State.FLARE
 	elif gliding:
 		state = State.DIVE if _glide_pitch() < -dive_angle else State.GLIDE
 	else:
@@ -263,6 +288,31 @@ func _glide(delta: float) -> void:
 			noise = 1.0
 
 
+## Landing flare: nose up, wings spread, brake hard and slow the descent.
+func _flare(delta: float) -> void:
+	glide_flapping = false
+	var flat := Vector2(velocity.x, velocity.z)
+	var flat_speed := move_toward(flat.length(), flare_target_speed, flare_decel * delta)
+	velocity.x = -sin(_heading) * flat_speed
+	velocity.z = -cos(_heading) * flat_speed
+	if velocity.y < -flare_sink:
+		velocity.y = move_toward(velocity.y, -flare_sink, flare_fall_brake * delta)  # brake the fall
+	else:
+		velocity.y = maxf(velocity.y, -flare_sink)  # settle gently
+	# Keep the glide in step so it carries on smoothly if you pull away.
+	_glide_speed = velocity.length()
+	_climb = atan2(velocity.y, flat_speed)
+
+
+func _near_ground() -> bool:
+	# Look about a metre down, or further if falling too fast to stop in a metre.
+	var fall := maxf(-velocity.y, 0.0)
+	var stop_distance := (fall * fall - flare_sink * flare_sink) / (2.0 * flare_fall_brake) + 0.3
+	_ground_ray.target_position = Vector3(0.0, -maxf(flare_height, stop_distance), 0.0)
+	_ground_ray.force_raycast_update()
+	return _ground_ray.is_colliding()
+
+
 func _glide_pitch() -> float:
 	if Input.is_action_pressed("nose_dive"):
 		return -1.5  # almost straight down (exactly straight down loses the heading)
@@ -309,12 +359,14 @@ func _respawn() -> void:
 func _animate(delta: float) -> void:
 	# Turn smoothly towards the direction of travel.
 	var flat := Vector3(velocity.x, 0.0, velocity.z)
-	if flat.length() > 0.3 or state == State.GLIDE or state == State.DIVE:
+	if flat.length() > 0.3 or state in [State.GLIDE, State.DIVE, State.FLARE]:
 		_model.rotation.y = lerp_angle(_model.rotation.y, _heading, clampf(turn_speed * delta, 0.0, 1.0))
 	# Gliding and diving: point the body along the flight path.
 	# Otherwise lean forward a little when going fast in the air.
 	var lean := 0.0
-	if state == State.GLIDE or state == State.DIVE:
+	if state == State.FLARE:
+		lean = 0.75  # nose up, braking with the wings
+	elif state == State.GLIDE or state == State.DIVE:
 		lean = clampf(atan2(velocity.y, maxf(flat.length(), 0.1)), -1.3, 0.6)
 	elif not is_on_floor():
 		lean = -clampf(flat.length() / (glide_speed * boost_multiplier), 0.0, 1.0) * 0.35
@@ -334,6 +386,9 @@ func _animate(delta: float) -> void:
 		State.DIVE:
 			sweep = 1.5  # tucked tight against the body
 			lift = 0.0
+		State.FLARE:
+			sweep = -0.15  # spread wide and pushed forward
+			lift = -0.35  # raised, cupping the air
 		State.AIR:
 			sweep = 0.4
 			lift = 0.2

@@ -164,6 +164,66 @@ func _run() -> void:
 	await _frames(300)
 	_check(p.state_name() == "Walking", "lands again")
 
+	# Landing flare: coming in fast with no stamina, close to the ground.
+	p.global_position = Vector3(0.0, 4.0, 20.0)
+	p._yaw = 0.0
+	p._heading = 0.0
+	p.velocity = Vector3(0.0, -4.0, -11.0)
+	p.stamina = 0.0
+	var flare_seen := false
+	var flare_start_height: float = -1.0
+	var touchdown_flat: float = -1.0
+	var touchdown_vy: float = 0.0
+	var touchdown_z: float = 0.0
+	for i in 120:
+		var vy_before: float = p.velocity.y
+		var flat_before: float = _flat_speed(p)
+		await physics_frame
+		if p.state_name() == "Landing" and not flare_seen:
+			flare_seen = true
+			flare_start_height = p.global_position.y
+		if p.state_name() == "Walking" and touchdown_flat < 0.0:
+			touchdown_flat = flat_before
+			touchdown_vy = vy_before
+			touchdown_z = p.global_position.z
+	await _frames(60)
+	var slide: float = absf(p.global_position.z - touchdown_z)
+	print("      (flare from %.2f m, touchdown %.1f m/s forward, %.1f m/s down, slid %.2f m)" % [flare_start_height, touchdown_flat, touchdown_vy, slide])
+	_check(flare_seen, "coming in fast near the ground flares")
+	_check(flare_start_height > 0.0 and flare_start_height < 1.6, "the flare starts about a metre up")
+	_check(touchdown_flat >= 0.0 and touchdown_flat < 4.0, "the flare slows forward speed dramatically")
+	_check(touchdown_vy > -2.5, "the flare slows the descent")
+	_check(slide < 1.0, "hardly slides after landing")
+
+	# A nose dive straight at the ground also flares instead of crashing.
+	p.stamina = p.max_stamina
+	p.global_position = Vector3(0.0, 12.0, 20.0)
+	p.velocity = Vector3.ZERO
+	Input.action_press("nose_dive")
+	var dive_touch_speed: float = -1.0
+	for i in 150:
+		var speed_before: float = p.velocity.length()
+		await physics_frame
+		if p.state_name() == "Walking" and dive_touch_speed < 0.0:
+			dive_touch_speed = speed_before
+	Input.action_release("nose_dive")
+	print("      (nose dive touchdown at %.1f m/s)" % dive_touch_speed)
+	_check(dive_touch_speed >= 0.0 and dive_touch_speed < 4.5, "a nose dive into the ground flares and lands softly")
+	p.stamina = p.max_stamina
+
+	# Floor friction: running fast then letting go stops quickly.
+	p._yaw = 0.0
+	Input.action_press("move_forward")
+	Input.action_press("boost")
+	await _frames(60)
+	Input.action_release("boost")
+	Input.action_release("move_forward")
+	var stop_from: Vector3 = p.global_position
+	await _frames(60)
+	var stop_dist: float = p.global_position.distance_to(stop_from)
+	print("      (stopped from a boosted run in %.2f m)" % stop_dist)
+	_check(stop_dist < 1.6, "floor friction stops a run quickly")
+
 	var perch: Node3D = get_nodes_in_group("perch")[0]
 	p.global_position = perch.global_position + Vector3(0.5, 0.2, 0)
 	await _frames(1)
