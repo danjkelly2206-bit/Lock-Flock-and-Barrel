@@ -67,7 +67,7 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 ## stamina. Without Shift there is no flare and the landing can be hard.
 @export var flare_height := 1.0
 @export var flare_min_speed := 5.0  # slower than this lands normally
-@export var flare_decel := 30.0  # how hard the flare brakes forward speed
+@export var flare_decel := 20.0  # how hard the flare brakes forward speed
 ## How hard the flare brakes a fall. Very fast falls start flaring higher than
 ## flare_height, just high enough to brake down to flare_sink in time.
 @export var flare_fall_brake := 45.0
