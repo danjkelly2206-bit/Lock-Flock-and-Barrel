@@ -33,6 +33,9 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 ## At high speed the turn gets faster so a pull-out always takes about this
 ## many metres. Lower = tighter pull-outs.
 @export var pull_out_radius := 3.5
+## How much of the boost applies to upward speed while gliding (1 = all of it,
+## 0 = none). Horizontal speed always gets the full boost.
+@export var glide_boost_lift := 0.75
 @export var dive_angle := 0.6  # pointing further down than this tucks the wings
 
 @export_group("Smoothing")
@@ -63,6 +66,7 @@ var state: State = State.GROUND
 var current_perch: Node3D = null
 var noise := 0.0  # 0 = quiet, 1 = loud. Guards will use this later.
 var boosting := false
+var glide_flapping := false  # boosting while gliding and looking up
 
 var _stick := Vector2.ZERO
 var _glide_speed := 0.0
@@ -157,6 +161,7 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 	if gliding:
 		_glide(delta)
 	else:
+		glide_flapping = false
 		flat = flat.move_toward(flat_target, rate * delta)
 		velocity.x = flat.x
 		velocity.z = flat.y
@@ -208,6 +213,9 @@ func _glide(delta: float) -> void:
 	# the speed, so pulling out of a dive swoops instead of braking.
 	var current_speed := velocity.length()
 	var current_dir := velocity / current_speed if current_speed > 0.5 else target_dir
+	if boosting:
+		# Turn on the un-boosted path so the boost is not counted twice.
+		current_speed /= boost_multiplier
 	var angle := current_dir.angle_to(target_dir)
 	var turn := maxf(glide_turn_rate, current_speed / pull_out_radius) * delta
 	var new_dir := target_dir
@@ -219,7 +227,18 @@ func _glide(delta: float) -> void:
 	_glide_speed += -new_dir.y * gravity * delta
 	_glide_speed = move_toward(_glide_speed, glide_speed, glide_drag * delta)
 	_glide_speed = clampf(_glide_speed, glide_min_speed, dive_speed)
-	velocity = new_dir * _glide_speed * (boost_multiplier if boosting else 1.0)
+	velocity = new_dir * _glide_speed
+	glide_flapping = false
+	if boosting:
+		# Boost pushes you forward at full strength, but adds less lift.
+		velocity.x *= boost_multiplier
+		velocity.z *= boost_multiplier
+		if velocity.y > 0.0:
+			velocity.y *= 1.0 + (boost_multiplier - 1.0) * glide_boost_lift
+		# Looking up while boosting flaps the wings, which is loud.
+		if pitch > 0.05:
+			glide_flapping = true
+			noise = 1.0
 
 
 func _glide_pitch() -> float:
@@ -287,6 +306,8 @@ func _animate(delta: float) -> void:
 		State.GLIDE:
 			sweep = 0.0  # spread out flat
 			lift = -0.1
+			if glide_flapping:
+				lift = sin(Time.get_ticks_msec() * 0.03) * 0.7
 		State.DIVE:
 			sweep = 1.5  # tucked tight against the body
 			lift = 0.0

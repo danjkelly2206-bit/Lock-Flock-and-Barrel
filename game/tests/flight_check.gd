@@ -85,6 +85,29 @@ func _run() -> void:
 	p._pitch = 0.5  # look up: swoop back up using the dive speed
 	await _frames(20)
 	_check(p.velocity.y > 1.0, "dive speed swoops you back up")
+	_check(not p.glide_flapping, "no flapping when not boosting")
+
+	# Boosting while gliding upward: flaps, but gives less lift than before.
+	await _frames(120)  # let the swoop settle into a steady upward glide
+	var y0: float = p.global_position.y
+	await _frames(60)
+	var climb_plain: float = p.global_position.y - y0
+	var speed_plain: float = Vector2(p.velocity.x, p.velocity.z).length()
+	Input.action_press("boost")
+	await _frames(60)
+	y0 = p.global_position.y
+	await _frames(60)
+	var climb_boost: float = p.global_position.y - y0
+	var speed_boost: float = Vector2(p.velocity.x, p.velocity.z).length()
+	_check(p.glide_flapping, "boosting while looking up flaps the wings")
+	_check(p.noise > 0.5, "flapping while gliding is loud")
+	_check(speed_boost > speed_plain * 1.5, "boost still adds full forward speed")
+	_check(climb_boost < climb_plain * 1.8 + 0.3, "boost adds less lift than a full rocket")
+	print("      (1 s looking up: %.2f m plain, %.2f m boosted)" % [climb_plain, climb_boost])
+	p._pitch = -p.glide_pitch_offset
+	await _frames(5)
+	_check(not p.glide_flapping, "looking level stops the flapping")
+	Input.action_release("boost")
 	Input.action_release("glide")
 	p._pitch = -0.35
 
