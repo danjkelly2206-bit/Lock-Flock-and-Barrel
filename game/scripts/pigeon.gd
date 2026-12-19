@@ -33,9 +33,10 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 ## At high speed the turn gets faster so a pull-out always takes about this
 ## many metres. Lower = tighter pull-outs.
 @export var pull_out_radius := 3.5
-## How much of the boost applies to upward speed while gliding (1 = all of it,
-## 0 = none). Horizontal speed always gets the full boost.
-@export var glide_boost_lift := 0.75
+## How much of the boost applies to upward speed while gliding, including
+## swooping up out of a dive. 100% = full boost upwards (a rocket), 0% = boost
+## only pushes you forward. Forward speed always gets the full boost.
+@export_range(0.0, 100.0, 1.0, "suffix:%") var glide_boost_lift_percent := 60.0
 ## Holding right click points the pigeon almost straight down, whatever the
 ## camera is doing. This is how fast it tips over into that dive.
 @export var nose_dive_turn_rate := 6.0
@@ -242,7 +243,7 @@ func _glide(delta: float) -> void:
 		velocity.x *= boost_multiplier
 		velocity.z *= boost_multiplier
 		if velocity.y > 0.0:
-			velocity.y *= 1.0 + (boost_multiplier - 1.0) * glide_boost_lift
+			velocity.y *= 1.0 + (boost_multiplier - 1.0) * glide_boost_lift_percent / 100.0
 		# Looking up while boosting flaps the wings, which is loud.
 		if pitch > 0.05:
 			glide_flapping = true

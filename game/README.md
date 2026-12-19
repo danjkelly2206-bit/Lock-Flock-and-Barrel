@@ -36,6 +36,20 @@ Movement is smoothed like an analogue stick: the keys tilt a virtual stick gradu
 ## Tuning
 Select the **Pigeon** node in `main.tscn` and change the numbers in the Inspector (speeds, gravity, stamina costs, perch range). This is the main job of the flight test: tweak until moving feels good.
 
+### Boost lift while gliding
+`glide_boost_lift_percent` (under **Gliding**) sets how much of the boost pushes you upward while gliding, including swooping up out of a dive. Forward speed always gets the full boost. Measured: height regained in a 4-second swoop after a 1-second nose dive, looking up:
+
+| Setting | Height regained |
+|---|---|
+| No boost held | 9.1 m |
+| 0% | 11.1 m |
+| 20% | 12.8 m |
+| 40% | 14.9 m |
+| 50% | 16.2 m |
+| **60% (current)** | 17.3 m |
+| 75% (before) | 18.2 m |
+| 100% | 20.5 m |
+
 ## Running the automated check
 From `C:\dev\PigeonGame`:
 ```
