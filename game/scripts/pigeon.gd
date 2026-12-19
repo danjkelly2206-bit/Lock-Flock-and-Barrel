@@ -28,7 +28,9 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 @export var glide_min_speed := 3.0
 @export var dive_speed := 18.0  # top speed in a dive
 @export var glide_drag := 2.5  # pulls speed back towards glide_speed
-## How fast the glide turns to follow the camera, in radians per second.
+## How fast a glide turns left and right to follow the camera, in radians per second.
+@export var glide_heading_rate := 4.5
+## How fast a glide tilts up and down to follow the camera, in radians per second.
 @export var glide_turn_rate := 2.5
 ## At high speed the turn gets faster so a pull-out always takes about this
 ## many metres. Lower = tighter pull-outs.
@@ -49,7 +51,11 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 @export var ground_decel := 9.0
 @export var air_accel := 6.0
 @export var air_decel := 2.5
-@export var turn_speed := 7.0
+## How fast the pigeon turns to face where it is going, in radians per second.
+@export var ground_turn_rate := 12.0
+@export var air_turn_rate := 7.0
+## How quickly the body model catches up with the heading (visual only).
+@export var turn_speed := 20.0
 
 @export_group("Stamina")
 @export var max_stamina := 200.0
@@ -74,6 +80,8 @@ var glide_flapping := false  # boosting while gliding and looking up
 
 var _stick := Vector2.ZERO
 var _glide_speed := 0.0
+var _heading := 0.0  # direction of travel (yaw); always turns the short way round
+var _climb := 0.0  # glide angle up (+) or down (-)
 var _yaw := 0.0
 var _pitch := -0.35
 var _spawn_position := Vector3.ZERO
@@ -168,9 +176,15 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 		_glide(delta)
 	else:
 		glide_flapping = false
-		flat = flat.move_toward(flat_target, rate * delta)
-		velocity.x = flat.x
-		velocity.z = flat.y
+		# Turn the heading towards the input and change speed separately, so
+		# turning swings the pigeon round instead of slowing it to a stop.
+		if flat_target.length() > 0.05:
+			var target_heading := atan2(-flat_target.x, -flat_target.y)
+			var turn_rate := ground_turn_rate if on_floor else air_turn_rate
+			_heading = rotate_toward(_heading, target_heading, turn_rate * delta)
+		var flat_speed := move_toward(flat.length(), flat_target.length(), rate * delta)
+		velocity.x = -sin(_heading) * flat_speed
+		velocity.z = -cos(_heading) * flat_speed
 	move_and_slide()
 
 	if is_on_floor():
@@ -198,6 +212,8 @@ func _physics_perched(delta: float, move_dir: Vector3) -> void:
 	if Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("perch"):
 		current_perch = null
 		velocity = move_dir * air_speed + Vector3.UP * hop_velocity
+		if move_dir.length() > 0.1:
+			_heading = atan2(-move_dir.x, -move_dir.z)
 		state = State.AIR
 
 
@@ -208,6 +224,7 @@ func _glide(delta: float) -> void:
 	var dir := Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, pitch) * Vector3.FORWARD
 	if state != State.GLIDE and state != State.DIVE:
 		_glide_speed = clampf(velocity.length(), glide_speed * 0.6, dive_speed)
+		_climb = atan2(velocity.y, Vector2(velocity.x, velocity.z).length())
 	var diving := pitch < -dive_angle
 	if not diving:
 		_change_stamina(-glide_drain * delta)  # a tucked dive is free
@@ -215,21 +232,17 @@ func _glide(delta: float) -> void:
 	var sink := 0.0 if diving else glide_fall_speed
 	var target_dir := (dir * speed + Vector3.DOWN * sink).normalized()
 
-	# Turn the flight path towards the camera direction at a set rate, keeping
-	# the speed, so pulling out of a dive swoops instead of braking.
-	var current_speed := velocity.length()
-	var current_dir := velocity / current_speed if current_speed > 0.5 else target_dir
-	if boosting:
-		# Turn on the un-boosted path so the boost is not counted twice.
-		current_speed /= boost_multiplier
-	var angle := current_dir.angle_to(target_dir)
-	var turn_rate := maxf(glide_turn_rate, current_speed / pull_out_radius)
+	# Turn the flight path towards the camera at a set rate, keeping the speed,
+	# so pulling out of a dive swoops instead of braking. Left/right (heading)
+	# and up/down (climb) turn separately, so even a full 180 degree flick of
+	# the camera always turns the short way round and never stalls.
+	_heading = rotate_toward(_heading, _yaw, glide_heading_rate * delta)
+	var target_climb := asin(clampf(target_dir.y, -1.0, 1.0))
+	var climb_rate := maxf(glide_turn_rate, _glide_speed / pull_out_radius)
 	if Input.is_action_pressed("nose_dive"):
-		turn_rate = maxf(turn_rate, nose_dive_turn_rate)
-	var turn := turn_rate * delta
-	var new_dir := target_dir
-	if angle > turn:
-		new_dir = current_dir.slerp(target_dir, turn / angle).normalized()
+		climb_rate = maxf(climb_rate, nose_dive_turn_rate)
+	_climb = move_toward(_climb, target_climb, climb_rate * delta)
+	var new_dir := Vector3(-sin(_heading) * cos(_climb), sin(_climb), -cos(_heading) * cos(_climb))
 
 	# Speed follows the actual flight path: heading down gains speed, heading
 	# up trades it for height, and drag eases it back to the normal glide.
@@ -296,9 +309,8 @@ func _respawn() -> void:
 func _animate(delta: float) -> void:
 	# Turn smoothly towards the direction of travel.
 	var flat := Vector3(velocity.x, 0.0, velocity.z)
-	if flat.length() > 0.3:
-		var target_yaw := atan2(-flat.x, -flat.z)
-		_model.rotation.y = lerp_angle(_model.rotation.y, target_yaw, clampf(turn_speed * delta, 0.0, 1.0))
+	if flat.length() > 0.3 or state == State.GLIDE or state == State.DIVE:
+		_model.rotation.y = lerp_angle(_model.rotation.y, _heading, clampf(turn_speed * delta, 0.0, 1.0))
 	# Gliding and diving: point the body along the flight path.
 	# Otherwise lean forward a little when going fast in the air.
 	var lean := 0.0

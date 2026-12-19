@@ -42,14 +42,17 @@ Select the **Pigeon** node in `main.tscn` and change the numbers in the Inspecto
 | Setting | Height regained |
 |---|---|
 | No boost held | 9.1 m |
-| 0% | 10.1 m |
-| 10% | 10.9 m |
-| **20% (current)** | 11.8 m |
-| 30% | 13.0 m |
-| 50% | 15.9 m |
-| 100% | 20.2 m |
+| 0% | 9.8 m |
+| 10% | 10.6 m |
+| **20% (current)** | 11.4 m |
+| 30% | 12.2 m |
+| 50% | 13.7 m |
+| 100% | 17.7 m |
 
 Measured with `glide_drag` at 2.5.
+
+### Turning
+The pigeon tracks a heading that always turns the short way round, so even a full 180 degree flick of the camera swings it round without stopping, and the body faces that heading. Turn speeds, in radians per second: `ground_turn_rate` and `air_turn_rate` (under **Smoothing**), `glide_heading_rate` (under **Gliding**). Higher follows the mouse more tightly.
 ## Running the automated check
 From `C:\dev\PigeonGame`:
 ```

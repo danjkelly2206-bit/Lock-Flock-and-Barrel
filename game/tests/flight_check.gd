@@ -36,6 +36,23 @@ func _run() -> void:
 	await _frames(3)
 	_check(_flat_speed(p) > 0.2, "slows down gradually")
 
+	# Spin the camera right round while walking: the pigeon should swing round
+	# and keep going, not stop.
+	p._yaw = 0.0
+	Input.action_press("move_forward")
+	await _frames(40)
+	var walk_min: float = 99.0
+	p._yaw = PI
+	for i in 30:
+		await physics_frame
+		walk_min = minf(walk_min, _flat_speed(p))
+	_check(walk_min > p.walk_speed * 0.6, "a 180 degree camera turn while walking doesn't stop the pigeon")
+	_check(p.velocity.z > 1.5, "walking follows the camera after a 180 degree turn")
+	_check(absf(angle_difference(p._model.rotation.y, PI)) < 0.2, "the body faces where the camera points")
+	Input.action_release("move_forward")
+	p._yaw = 0.0
+	await _frames(40)
+
 	await _frames(10)
 	var ground_y: float = p.global_position.y
 	await _tap("jump")
@@ -63,6 +80,19 @@ func _run() -> void:
 	p._yaw = PI / 2.0  # camera turned to face left (-X)
 	await _frames(40)
 	_check(p.velocity.x < -3.0 and absf(p.velocity.z) < 2.0, "turning the camera steers the glide")
+
+	p._yaw = PI / 2.0 + PI  # flick the camera right round, mid-glide
+	var glide_min: float = 99.0
+	for i in 60:
+		await physics_frame
+		glide_min = minf(glide_min, _flat_speed(p))
+	_check(glide_min > 3.0, "a 180 degree camera flick mid-glide doesn't stall")
+	_check(p.velocity.x > 3.0, "the glide turns all the way round to follow the camera")
+	_check(absf(angle_difference(p._model.rotation.y, p._yaw)) < 0.2, "the body faces the glide direction")
+	# Back into open space, heading -X again, so later checks have room.
+	p.global_position = Vector3(20.0, p.global_position.y, 0.0)
+	p._yaw = PI / 2.0
+	p._heading = PI / 2.0
 
 	p.global_position.y += 30.0  # room to dive
 	var glide_speed_now: float = p.velocity.length()
@@ -101,7 +131,8 @@ func _run() -> void:
 	var speed_boost: float = Vector2(p.velocity.x, p.velocity.z).length()
 	_check(p.glide_flapping, "boosting while looking up flaps the wings")
 	_check(p.noise > 0.5, "flapping while gliding is loud")
-	_check(speed_boost > speed_plain * 1.5, "boost still adds full forward speed")
+	var unboosted_flat: float = p._glide_speed * cos(p._climb)
+	_check(speed_boost > unboosted_flat * 1.7, "boost still adds full forward speed")
 	_check(climb_boost < climb_plain * 1.8 + 0.3, "boost adds less lift than a full rocket")
 	print("      (1 s looking up: %.2f m plain, %.2f m boosted)" % [climb_plain, climb_boost])
 	p._pitch = -p.glide_pitch_offset
