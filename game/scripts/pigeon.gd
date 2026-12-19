@@ -1,8 +1,9 @@
 extends CharacterBody3D
-## Flight-test pigeon: walk, hop, climb, boost, glide and perch, with stamina.
+## Flight-test pigeon: walk, hop, climb, boost, glide, flutter and perch.
 ## Walking is quiet and free. Holding Space climbs and holding the left mouse
-## button boosts: both are loud and drain stamina. Gliding drains it slowly.
-## Standing still and perching refill it.
+## button boosts: both are loud and drain stamina. In the air, Shift with a
+## movement key glides (free); Shift alone flutters, which flaps and drains
+## stamina high up but is free close to the ground.
 ##
 ## Movement is smoothed like an analogue stick: keys push a virtual stick that
 ## moves gradually, and the pigeon speeds up, slows down and turns gradually.
@@ -78,7 +79,11 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 @export var bounce_trigger_speed := 17.0
 @export var bounce_velocity := 4.5  # upward kick; about 0.7 m of height
 @export var flutter_sink := 1.0  # slow descent while fluttering down
-@export var flutter_speed := 3.5  # how fast WASD can move you while fluttering
+@export var flutter_drift_speed := 1.0  # forward drift while fluttering
+@export var flutter_decel := 8.0  # how gently a flutter brakes forward speed
+## Fluttering within this many metres of the ground is free (small flutters).
+## Higher up it flaps properly, which is loud and drains flutter_drain.
+@export var flutter_free_height := 4.5
 ## Looking up while fluttering brakes forward speed this much harder.
 @export_range(0.0, 200.0, 1.0, "suffix:%") var flutter_look_up_brake_percent := 20.0
 ## Touching down faster than this (m/s) counts as a hard landing.
@@ -88,7 +93,10 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 @export var max_stamina := 600.0
 @export var climb_drain := 22.0  # per second
 @export var boost_drain := 16.0  # per second
-@export var glide_drain := 6.0  # per second
+@export var glide_drain := 0.0  # per second (gliding is free; boosting still drains)
+@export var flutter_drain := 10.0  # per second, fluttering high up
+## For testing: stamina never runs out.
+@export var infinite_stamina := true
 @export var ground_regen := 15.0  # per second
 @export var perch_regen := 50.0  # per second
 
@@ -104,6 +112,8 @@ var current_perch: Node3D = null
 var noise := 0.0  # 0 = quiet, 1 = loud. Guards will use this later.
 var boosting := false
 var glide_flapping := false  # boosting while gliding and looking up
+var flutter_flapping := false  # fluttering high up: proper flapping
+var _nose_dive_lock := false  # after a bounce, right click must be pressed again
 
 var _stick := Vector2.ZERO
 var _glide_speed := 0.0
@@ -170,24 +180,31 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 	var on_floor := is_on_floor()
 	var has_stamina := stamina > 0.0
 	var climbing := not on_floor and Input.is_action_pressed("jump") and has_stamina
-	var nose_diving := not on_floor and not climbing and Input.is_action_pressed("nose_dive")
-	var gliding := not on_floor and not climbing \
-			and (nose_diving or (Input.is_action_pressed("glide") and has_stamina))
-	boosting = Input.is_action_pressed("boost") and has_stamina and (move_dir.length() > 0.1 or gliding)
-	var flaring := not on_floor and not climbing and velocity.y < 0.0 \
-			and Input.is_action_pressed("glide") \
+	var airborne := not on_floor and not climbing
+	var shift := Input.is_action_pressed("glide")
+	var steering := move_dir.length() > 0.1
+	if not Input.is_action_pressed("nose_dive"):
+		_nose_dive_lock = false
+
+	# Landing flare (Shift held, coming in fast near the ground). Over
+	# bounce_trigger_speed it bounces you up instead, into a flutter, and the
+	# nose dive waits until right click is pressed again.
+	var flaring := airborne and shift and velocity.y < 0.0 \
 			and (velocity.length() > flare_min_speed or state == State.FLARE) and _near_ground()
-	# Letting go of Shift ends the flutter: you drop, and can land hard.
-	var fluttering := state == State.FLUTTER and not on_floor and not climbing \
-			and Input.is_action_pressed("glide")
-	if flaring and not fluttering and state != State.FLARE \
+	if flaring and state != State.FLARE and state != State.FLUTTER \
 			and velocity.length() > bounce_trigger_speed:
-		fluttering = true  # fast flare: bounce up, then flutter down
 		velocity.y = bounce_velocity
-	if fluttering:
 		flaring = false
-	if flaring or fluttering:
-		boosting = false
+		_nose_dive_lock = true
+
+	# Shift + a movement key glides; Shift alone flutters. Letting go of Shift
+	# drops you, which can mean a hard landing.
+	var nose_diving := airborne and Input.is_action_pressed("nose_dive") and not _nose_dive_lock
+	var gliding := airborne and not flaring and (nose_diving or (shift and steering))
+	var low := airborne and _ground_within(flutter_free_height)
+	var fluttering := airborne and shift and not flaring and not gliding and (low or has_stamina)
+	boosting = Input.is_action_pressed("boost") and has_stamina and (steering or gliding) \
+			and not flaring and not fluttering
 
 	# Vertical movement
 	if on_floor and Input.is_action_just_pressed("jump"):
@@ -219,12 +236,13 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 		rate = ground_accel if speeding_up else ground_decel
 	else:
 		rate = air_accel if speeding_up else air_decel
-	if fluttering:
-		_flutter(delta, move_dir)
-	elif flaring:
+	flutter_flapping = fluttering and not low
+	if flaring:
 		_flare(delta)
 	elif gliding:
-		_glide(delta)
+		_glide(delta, move_dir)
+	elif fluttering:
+		_flutter(delta)
 	else:
 		glide_flapping = false
 		# Turn the heading towards the input and change speed separately, so
@@ -248,12 +266,12 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 		state = State.GROUND
 	elif climbing:
 		state = State.CLIMB
-	elif fluttering:
-		state = State.FLUTTER
 	elif flaring:
 		state = State.FLARE
 	elif gliding:
 		state = State.DIVE if _glide_pitch() < -dive_angle else State.GLIDE
+	elif fluttering:
+		state = State.FLUTTER
 	else:
 		state = State.AIR
 
@@ -276,13 +294,19 @@ func _physics_perched(delta: float, move_dir: Vector3) -> void:
 		state = State.AIR
 
 
-## Glide in the direction the camera points. Pointing down speeds you up,
-## pointing up slows you down, and pointing steeply down tucks into a dive.
-func _glide(delta: float) -> void:
+## Glide where the camera and movement keys point: W glides where the camera
+## looks, A/D glide off to the sides, S turns you round. Up and down follow the
+## camera: pointing down speeds you up, pointing up slows you down, and
+## pointing steeply down tucks into a dive.
+func _glide(delta: float, move_dir: Vector3) -> void:
 	var pitch := _glide_pitch()
-	var dir := Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, pitch) * Vector3.FORWARD
+	var glide_yaw := _yaw
+	if move_dir.length() > 0.1:
+		glide_yaw = atan2(-move_dir.x, -move_dir.z)
+	var dir := Basis(Vector3.UP, glide_yaw) * Basis(Vector3.RIGHT, pitch) * Vector3.FORWARD
 	if state != State.GLIDE and state != State.DIVE:
-		_glide_speed = clampf(velocity.length(), glide_speed * 0.6, dive_speed)
+		# Start from the current speed (even a slow flutter) so it blends in.
+		_glide_speed = clampf(velocity.length(), 0.5, dive_speed)
 		_climb = atan2(velocity.y, Vector2(velocity.x, velocity.z).length())
 	var diving := pitch < -dive_angle
 	if not diving:
@@ -295,10 +319,10 @@ func _glide(delta: float) -> void:
 	# so pulling out of a dive swoops instead of braking. Left/right (heading)
 	# and up/down (climb) turn separately, so even a full 180 degree flick of
 	# the camera always turns the short way round and never stalls.
-	_heading = rotate_toward(_heading, _yaw, glide_heading_rate * delta)
+	_heading = rotate_toward(_heading, glide_yaw, glide_heading_rate * delta)
 	var target_climb := asin(clampf(target_dir.y, -1.0, 1.0))
 	var climb_rate := maxf(glide_turn_rate, _glide_speed / pull_out_radius)
-	if Input.is_action_pressed("nose_dive"):
+	if Input.is_action_pressed("nose_dive") and not _nose_dive_lock:
 		climb_rate = maxf(climb_rate, nose_dive_turn_rate)
 	_climb = move_toward(_climb, target_climb, climb_rate * delta)
 	var new_dir := Vector3(-sin(_heading) * cos(_climb), sin(_climb), -cos(_heading) * cos(_climb))
@@ -307,7 +331,10 @@ func _glide(delta: float) -> void:
 	# up trades it for height, and drag eases it back to the normal glide.
 	_glide_speed += -new_dir.y * gravity * delta
 	_glide_speed = move_toward(_glide_speed, glide_speed, glide_drag * delta)
-	_glide_speed = clampf(_glide_speed, glide_min_speed, dive_speed)
+	if _glide_speed < glide_min_speed:
+		# Coming out of a flutter: pick up speed smoothly instead of snapping.
+		_glide_speed = move_toward(_glide_speed, glide_min_speed, air_accel * delta)
+	_glide_speed = minf(_glide_speed, dive_speed)
 	velocity = new_dir * _glide_speed
 	glide_flapping = false
 	if boosting:
@@ -338,20 +365,20 @@ func _flare(delta: float) -> void:
 	_climb = atan2(velocity.y, flat_speed)
 
 
-## After a fast flare: rise a little, then flutter down slowly while braking.
-## WASD steers (relative to the camera); with no keys it drifts gently forward.
-func _flutter(delta: float, move_dir: Vector3) -> void:
+## Flutter: Shift with no movement key. Brakes gently to a slow forward drift
+## and comes down slowly. High up it flaps properly, which is loud and drains
+## stamina; close to the ground it is small, free flutters.
+func _flutter(delta: float) -> void:
 	glide_flapping = false
+	if flutter_flapping:
+		_change_stamina(-flutter_drain * delta)
+		noise = maxf(noise, 0.8)
 	var current := Vector2(velocity.x, velocity.z).length()
-	var target_speed := flare_target_speed
-	if move_dir.length() > 0.1:
-		_heading = rotate_toward(_heading, atan2(-move_dir.x, -move_dir.z), air_turn_rate * delta)
-		target_speed = flutter_speed * move_dir.length()
-	var brake := flare_decel
+	var brake := flutter_decel
 	if _glide_pitch() > 0.0:
 		brake *= 1.0 + flutter_look_up_brake_percent / 100.0  # looking up brakes harder
-	var rate := air_accel if target_speed > current else brake
-	var flat_speed := move_toward(current, target_speed, rate * delta)
+	var rate := air_accel if flutter_drift_speed > current else brake
+	var flat_speed := move_toward(current, flutter_drift_speed, rate * delta)
 	velocity.x = -sin(_heading) * flat_speed
 	velocity.z = -cos(_heading) * flat_speed
 	velocity.y = move_toward(velocity.y, -flutter_sink, gravity * delta)
@@ -368,8 +395,16 @@ func _near_ground() -> bool:
 	return _ground_ray.is_colliding()
 
 
+## True if there is ground (or anything solid) within this many metres below.
+func _ground_within(distance: float) -> bool:
+	var from := global_position + Vector3.UP * 0.1
+	var query := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * (distance + 0.1))
+	query.exclude = [get_rid()]
+	return not get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+
 func _glide_pitch() -> float:
-	if Input.is_action_pressed("nose_dive"):
+	if Input.is_action_pressed("nose_dive") and not _nose_dive_lock:
 		return -1.5  # almost straight down (exactly straight down loses the heading)
 	return clampf(_pitch + glide_pitch_offset, -1.45, 0.4)
 
@@ -401,6 +436,8 @@ func _perch_on(perch: Node3D) -> void:
 
 
 func _change_stamina(amount: float) -> void:
+	if infinite_stamina and amount < 0.0:
+		return
 	stamina = clampf(stamina + amount, 0.0, max_stamina)
 
 
@@ -448,7 +485,11 @@ func _animate(delta: float) -> void:
 			lift = -0.35  # raised, cupping the air
 		State.FLUTTER:
 			sweep = -0.1
-			lift = -0.15 + sin(Time.get_ticks_msec() * 0.06) * 0.4  # quick small flutters
+			if flutter_flapping:
+				sweep = 0.0
+				lift = sin(Time.get_ticks_msec() * 0.03) * 0.7  # proper flapping, high up
+			else:
+				lift = -0.15 + sin(Time.get_ticks_msec() * 0.06) * 0.4  # quick small flutters
 		State.AIR:
 			sweep = 0.4
 			lift = 0.2

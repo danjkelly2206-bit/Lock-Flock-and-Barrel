@@ -14,6 +14,8 @@ func _run() -> void:
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	var p: Node = main.get_node("Pigeon")
+	_check(p.infinite_stamina, "stamina is infinite by default (for now)")
+	p.infinite_stamina = false  # the checks below test stamina costs
 
 	await _frames(40)
 	_check(p.state_name() == "Walking", "starts on the ground")
@@ -71,9 +73,12 @@ func _run() -> void:
 
 	p._yaw = 0.0
 	p._pitch = -p.glide_pitch_offset  # resting camera angle = level glide
+	var stamina_before_glide: float = p.stamina
 	Input.action_press("glide")
+	Input.action_press("move_forward")
 	await _frames(40)
-	_check(p.state_name() == "Gliding", "glides while Shift is held")
+	_check(p.state_name() == "Gliding", "glides while Shift and W are held")
+	_check(p.stamina >= stamina_before_glide - 0.01, "gliding costs no stamina")
 	_check(p.velocity.y > -2.5, "a level glide falls slowly")
 	_check(p.velocity.z < -3.0, "glides where the camera points (forward)")
 
@@ -154,6 +159,7 @@ func _run() -> void:
 	await _frames(30)
 	_check(p.state_name() == "Gliding" and p.velocity.y > -2.0, "letting go with Shift held pulls out")
 	Input.action_release("glide")
+	Input.action_release("move_forward")
 	p.global_position.y += 20.0
 	await _frames(5)
 	Input.action_press("nose_dive")
@@ -168,11 +174,62 @@ func _run() -> void:
 	var landings: Array = []
 	p.landed.connect(func(speed: float, hard: bool) -> void: landings.append([speed, hard]))
 
-	# Landing flare: coming in fast with no stamina, holding Shift.
+	# Shift alone, high up: flutters with proper flaps, which drain stamina.
+	p.global_position = Vector3(0.0, 25.0, 20.0)
+	p.velocity = Vector3.ZERO
+	p.stamina = 100.0
 	Input.action_press("glide")
+	await _frames(30)
+	_check(p.state_name() == "Fluttering", "Shift with no movement key flutters")
+	_check(p.flutter_flapping and p.noise > 0.5, "fluttering high up flaps properly (loud)")
+	_check(p.stamina < 100.0, "fluttering high up drains stamina")
+	_check(p.velocity.y > -1.2, "fluttering comes down slowly")
+
+	# Seamless: flutter -> glide (press W) -> flutter (let go of W).
+	var biggest_jump: float = 0.0
+	var last_v: Vector3 = p.velocity
+	Input.action_press("move_forward")
+	for i in 90:
+		await physics_frame
+		biggest_jump = maxf(biggest_jump, (p.velocity - last_v).length())
+		last_v = p.velocity
+	_check(p.state_name() == "Gliding", "pressing W mid-flutter glides")
+	var glide_v: float = _flat_speed(p)
+	Input.action_release("move_forward")
+	for i in 90:
+		await physics_frame
+		biggest_jump = maxf(biggest_jump, (p.velocity - last_v).length())
+		last_v = p.velocity
+	_check(p.state_name() == "Fluttering", "letting go of W goes back to fluttering")
+	print("      (glided up to %.1f m/s; biggest speed change in one frame %.2f m/s)" % [glide_v, biggest_jump])
+	_check(biggest_jump < 0.5, "flutter and glide blend without jumps")
+
+	# Glide direction is camera + key: A glides off to the camera's left.
+	p.global_position = Vector3(0.0, 25.0, 20.0)
+	p._yaw = 0.0
+	Input.action_press("move_left")
+	await _frames(90)
+	_check(p.state_name() == "Gliding" and p.velocity.x < -3.0 and absf(p.velocity.z) < 2.0, "Shift + A glides to the camera's left")
+	Input.action_release("move_left")
+	await _frames(30)
+
+	# Shift alone, low down: small flutters, free.
+	p.global_position = Vector3(0.0, 3.0, 20.0)
+	p.velocity = Vector3.ZERO
+	p.stamina = 100.0
+	await _frames(20)
+	_check(p.state_name() == "Fluttering" and not p.flutter_flapping, "fluttering low down is small flutters")
+	_check(p.stamina >= 100.0 - 0.01, "fluttering low down is free")
+	await _frames(240)
+	Input.action_release("glide")
+
+	# Landing flare: gliding fast into the ground with no stamina, Shift + W.
+	Input.action_press("glide")
+	Input.action_press("move_forward")
 	p.global_position = Vector3(0.0, 4.0, 20.0)
 	p._yaw = 0.0
 	p._heading = 0.0
+	p._pitch = -0.8  # looking down at the ground
 	p.velocity = Vector3(0.0, -4.0, -11.0)
 	p.stamina = 0.0
 	var flare_seen := false
@@ -191,8 +248,11 @@ func _run() -> void:
 			touchdown_flat = flat_before
 			touchdown_vy = vy_before
 			touchdown_z = p.global_position.z
+			Input.action_release("move_forward")  # stop walking on after touchdown
+	Input.action_release("move_forward")
 	await _frames(60)
 	Input.action_release("glide")
+	p._pitch = -0.35
 	var slide: float = absf(p.global_position.z - touchdown_z)
 	print("      (flare from %.2f m, touchdown %.1f m/s forward, %.1f m/s down, slid %.2f m)" % [flare_start_height, touchdown_flat, touchdown_vy, slide])
 	_check(flare_seen, "coming in fast near the ground flares")
@@ -233,7 +293,7 @@ func _run() -> void:
 				flutter_stamina = p.stamina
 			if flutter_time > 1.0 and not steering:
 				steering = true
-				Input.action_press("move_right")  # camera faces -Z, so right is +X
+				Input.action_press("move_right")  # camera faces -Z, so right is +X: glide off sideways
 			flutter_peak_y = maxf(flutter_peak_y, p.global_position.y)
 		if flutter_start_y >= 0.0 and p.state_name() == "Walking" and not flutter_touched:
 			flutter_touched = true
@@ -245,23 +305,24 @@ func _run() -> void:
 	Input.action_release("move_right")
 	var steer_drift: float = flutter_touch_x - flutter_start_x
 	print("      (nose dive reached %.1f m/s, steered %.1f m sideways while fluttering)" % [top_speed, steer_drift])
-	_check(steer_drift > 3.0, "WASD steers the flutter")
+	_check(steer_drift > 3.0, "a movement key mid-flutter glides you that way")
 	print("      (flutter from %.2f m, rose to %.2f m, lasted %.1f s, touchdown %.1f m/s down)" % [flutter_start_y, flutter_peak_y, flutter_time, flutter_touch_vy])
 	_check(flutter_start_y >= 0.0, "flaring over 17 m/s starts a flutter")
 	_check(flutter_peak_y > flutter_start_y + 0.3, "the fast flare bounces the pigeon up a little")
-	_check(flutter_touched and flutter_touch_vy > -1.5, "it flutters down slowly to land")
+	_check(flutter_touched and flutter_touch_vy > -2.0, "it comes down softly")
 	_check(p.stamina >= flutter_stamina - 0.01, "the flutter costs no stamina")
 
 	# Looking up while fluttering brakes 20% harder.
 	var step := 1.0 / 60.0
 	p._heading = 0.0
 	p._pitch = -p.glide_pitch_offset  # level
+	p.flutter_flapping = false
 	p.velocity = Vector3(0.0, 0.0, -10.0)
-	p._flutter(step, Vector3.ZERO)
+	p._flutter(step)
 	var level_drop: float = 10.0 - _flat_speed(p)
 	p._pitch = 0.4  # looking up
 	p.velocity = Vector3(0.0, 0.0, -10.0)
-	p._flutter(step, Vector3.ZERO)
+	p._flutter(step)
 	var up_drop: float = 10.0 - _flat_speed(p)
 	print("      (flutter braking per frame: level %.3f m/s, looking up %.3f m/s)" % [level_drop, up_drop])
 	_check(absf(up_drop / level_drop - 1.2) < 0.01, "looking up brakes the flutter 20% harder")
@@ -270,6 +331,7 @@ func _run() -> void:
 
 	# Letting go of Shift mid-flutter drops the pigeon, and it can land hard.
 	landings.clear()
+	await _frames(2)  # right click was just released; let the pigeon see that
 	Input.action_press("glide")
 	Input.action_press("nose_dive")
 	p.global_position = Vector3(0.0, 30.0, 25.0)

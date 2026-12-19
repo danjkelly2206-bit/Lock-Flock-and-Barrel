@@ -49,7 +49,7 @@ func _ready() -> void:
 		_pigeon.landed.connect(_on_landed)
 
 	var help := Label.new()
-	help.text = "WASD move   Mouse look   Space hop, hold to climb\nHold click boost   Hold right click nose dive\nHold Shift glide (and to flare when landing)   E perch   Esc free mouse"
+	help.text = "WASD move   Mouse look   Space hop, hold to climb\nHold click boost   Hold right click nose dive\nShift + WASD glide   Shift alone flutter (and flare when landing)\nE perch   Esc free mouse"
 	help.add_theme_font_size_override("font_size", 12)
 	box.add_child(help)
 
