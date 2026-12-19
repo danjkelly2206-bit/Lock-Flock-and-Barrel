@@ -196,11 +196,49 @@ func _run() -> void:
 	var slide: float = absf(p.global_position.z - touchdown_z)
 	print("      (flare from %.2f m, touchdown %.1f m/s forward, %.1f m/s down, slid %.2f m)" % [flare_start_height, touchdown_flat, touchdown_vy, slide])
 	_check(flare_seen, "coming in fast near the ground flares")
+	_check(p.state_name() != "Fluttering", "a flare under 17 m/s does not bounce")
 	_check(flare_start_height > 0.0 and flare_start_height < 1.6, "the flare starts about a metre up")
 	_check(touchdown_flat >= 0.0 and touchdown_flat < 4.0, "the flare slows forward speed dramatically")
 	_check(touchdown_vy > -2.5, "the flare slows the descent")
 	_check(slide < 1.0, "hardly slides after landing")
 	_check(landings.size() > 0 and not landings[-1][1], "a flared landing is not a hard landing")
+
+	# Flaring over 17 m/s: bounce up a little, then flutter down, for free.
+	Input.action_press("glide")
+	Input.action_press("nose_dive")
+	p.global_position = Vector3(0.0, 30.0, 25.0)
+	p._yaw = 0.0
+	p._heading = 0.0
+	p.velocity = Vector3(0.0, 0.0, -8.0)
+	p.stamina = 100.0
+	var top_speed: float = 0.0
+	var flutter_start_y: float = -1.0
+	var flutter_peak_y: float = -1.0
+	var flutter_stamina: float = -1.0
+	var flutter_touch_vy: float = 0.0
+	var flutter_touched := false
+	var flutter_time := 0.0
+	for i in 600:
+		var vy_before: float = p.velocity.y
+		top_speed = maxf(top_speed, p.velocity.length())
+		await physics_frame
+		if p.state_name() == "Fluttering":
+			flutter_time += 1.0 / 60.0
+			if flutter_start_y < 0.0:
+				flutter_start_y = p.global_position.y
+				flutter_stamina = p.stamina
+			flutter_peak_y = maxf(flutter_peak_y, p.global_position.y)
+		if flutter_start_y >= 0.0 and p.state_name() == "Walking" and not flutter_touched:
+			flutter_touched = true
+			flutter_touch_vy = vy_before
+	Input.action_release("glide")
+	Input.action_release("nose_dive")
+	print("      (nose dive reached %.1f m/s)" % top_speed)
+	print("      (flutter from %.2f m, rose to %.2f m, lasted %.1f s, touchdown %.1f m/s down)" % [flutter_start_y, flutter_peak_y, flutter_time, flutter_touch_vy])
+	_check(flutter_start_y >= 0.0, "flaring over 17 m/s starts a flutter")
+	_check(flutter_peak_y > flutter_start_y + 0.3, "the fast flare bounces the pigeon up a little")
+	_check(flutter_touched and flutter_touch_vy > -1.5, "it flutters down slowly to land")
+	_check(p.stamina >= flutter_stamina - 0.01, "the flutter costs no stamina")
 
 	# The same approach without Shift: no flare, a hard landing.
 	landings.clear()

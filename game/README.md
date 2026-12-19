@@ -19,7 +19,7 @@ Made with **Godot 4.8** (the editor is at `C:\dev\Godot\Godot_v4.8-stable_win64.
 | E | Perch on a yellow disc nearby. E or Space again to take off |
 | Esc | Free the mouse (click the game to grab it again) |
 
-Stamina (200 for now) refills on the ground when not boosting, and fast on a perch. Falling off the map puts you back at the start.
+Stamina (600 for now) refills on the ground when not boosting, and fast on a perch. Falling off the map puts you back at the start.
 
 Movement is smoothed like an analogue stick: the keys tilt a virtual stick gradually, and the pigeon speeds up, slows down and turns gradually. Change how it feels with the **Smoothing** numbers on the Pigeon node (higher = snappier).
 
@@ -52,7 +52,7 @@ Select the **Pigeon** node in `main.tscn` and change the numbers in the Inspecto
 Measured with `glide_drag` at 2.5.
 
 ### Landing
-Coming in fast (over 5 m/s) and descending within about a metre of the ground **while holding Shift** triggers a landing flare, whether you have stamina or not: nose up, wings spread, braking hard down to a gentle touchdown. Very fast falls, like a nose dive, start flaring a bit higher, just high enough to stop in time. Settings under **Landing**: `flare_height`, `flare_min_speed`, `flare_decel` (forward braking), `flare_fall_brake` (fall braking), `flare_target_speed`, `flare_sink`. Without Shift there is no flare: touching down faster than `hard_landing_speed` (6 m/s) shows **Hard landing!** on the HUD and fires the pigeon's `landed` signal, ready for knock-downs and damage later. Floor friction is `ground_decel` under **Smoothing** (now 12, was 9).
+Coming in fast (over 5 m/s) and descending within about a metre of the ground **while holding Shift** triggers a landing flare, whether you have stamina or not: nose up, wings spread, braking hard down to a gentle touchdown. Very fast falls, like a nose dive, start flaring a bit higher, just high enough to stop in time. Settings under **Landing**: `flare_height`, `flare_min_speed`, `flare_decel` (forward braking), `flare_fall_brake` (fall braking), `flare_target_speed`, `flare_sink`. Flaring faster than `bounce_trigger_speed` (17 m/s, so in practice out of a nose dive) bounces the pigeon up about 0.6 m, then it flutters down at `flutter_sink` (1 m/s) with quick small wing beats, braking as it goes. It's free. A nose dive starts braking 3–4 m up, so that flutter takes about 5 seconds. Without Shift there is no flare: touching down faster than `hard_landing_speed` (6 m/s) shows **Hard landing!** on the HUD and fires the pigeon's `landed` signal, ready for knock-downs and damage later. Floor friction is `ground_decel` under **Smoothing** (now 12, was 9).
 
 ### Turning
 The pigeon tracks a heading that always turns the short way round, so even a full 180 degree flick of the camera swings it round without stopping, and the body faces that heading. Turn speeds, in radians per second: `ground_turn_rate` and `air_turn_rate` (under **Smoothing**), `glide_heading_rate` (under **Gliding**). Higher follows the mouse more tightly.
