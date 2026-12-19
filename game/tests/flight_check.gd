@@ -212,6 +212,9 @@ func _run() -> void:
 	p.velocity = Vector3(0.0, 0.0, -8.0)
 	p.stamina = 100.0
 	var top_speed: float = 0.0
+	var flutter_start_x: float = 0.0
+	var steering := false
+	var flutter_touch_x: float = 0.0
 	var flutter_start_y: float = -1.0
 	var flutter_peak_y: float = -1.0
 	var flutter_stamina: float = -1.0
@@ -226,14 +229,23 @@ func _run() -> void:
 			flutter_time += 1.0 / 60.0
 			if flutter_start_y < 0.0:
 				flutter_start_y = p.global_position.y
+				flutter_start_x = p.global_position.x
 				flutter_stamina = p.stamina
+			if flutter_time > 1.0 and not steering:
+				steering = true
+				Input.action_press("move_right")  # camera faces -Z, so right is +X
 			flutter_peak_y = maxf(flutter_peak_y, p.global_position.y)
 		if flutter_start_y >= 0.0 and p.state_name() == "Walking" and not flutter_touched:
 			flutter_touched = true
 			flutter_touch_vy = vy_before
+			flutter_touch_x = p.global_position.x
+			Input.action_release("move_right")
 	Input.action_release("glide")
 	Input.action_release("nose_dive")
-	print("      (nose dive reached %.1f m/s)" % top_speed)
+	Input.action_release("move_right")
+	var steer_drift: float = flutter_touch_x - flutter_start_x
+	print("      (nose dive reached %.1f m/s, steered %.1f m sideways while fluttering)" % [top_speed, steer_drift])
+	_check(steer_drift > 3.0, "WASD steers the flutter")
 	print("      (flutter from %.2f m, rose to %.2f m, lasted %.1f s, touchdown %.1f m/s down)" % [flutter_start_y, flutter_peak_y, flutter_time, flutter_touch_vy])
 	_check(flutter_start_y >= 0.0, "flaring over 17 m/s starts a flutter")
 	_check(flutter_peak_y > flutter_start_y + 0.3, "the fast flare bounces the pigeon up a little")

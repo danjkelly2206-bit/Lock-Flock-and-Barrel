@@ -78,6 +78,7 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 @export var bounce_trigger_speed := 17.0
 @export var bounce_velocity := 4.5  # upward kick; about 0.7 m of height
 @export var flutter_sink := 1.0  # slow descent while fluttering down
+@export var flutter_speed := 3.5  # how fast WASD can move you while fluttering
 ## Touching down faster than this (m/s) counts as a hard landing.
 @export var hard_landing_speed := 6.0
 
@@ -215,7 +216,7 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 	else:
 		rate = air_accel if speeding_up else air_decel
 	if fluttering:
-		_flutter(delta)
+		_flutter(delta, move_dir)
 	elif flaring:
 		_flare(delta)
 	elif gliding:
@@ -334,9 +335,16 @@ func _flare(delta: float) -> void:
 
 
 ## After a fast flare: rise a little, then flutter down slowly while braking.
-func _flutter(delta: float) -> void:
+## WASD steers (relative to the camera); with no keys it drifts gently forward.
+func _flutter(delta: float, move_dir: Vector3) -> void:
 	glide_flapping = false
-	var flat_speed := move_toward(Vector2(velocity.x, velocity.z).length(), flare_target_speed, flare_decel * delta)
+	var current := Vector2(velocity.x, velocity.z).length()
+	var target_speed := flare_target_speed
+	if move_dir.length() > 0.1:
+		_heading = rotate_toward(_heading, atan2(-move_dir.x, -move_dir.z), air_turn_rate * delta)
+		target_speed = flutter_speed * move_dir.length()
+	var rate := air_accel if target_speed > current else flare_decel
+	var flat_speed := move_toward(current, target_speed, rate * delta)
 	velocity.x = -sin(_heading) * flat_speed
 	velocity.z = -cos(_heading) * flat_speed
 	velocity.y = move_toward(velocity.y, -flutter_sink, gravity * delta)
