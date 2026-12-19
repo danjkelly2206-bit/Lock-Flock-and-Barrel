@@ -36,7 +36,7 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 ## How much of the boost applies to upward speed while gliding, including
 ## swooping up out of a dive. 100% = full boost upwards (a rocket), 0% = boost
 ## only pushes you forward. Forward speed always gets the full boost.
-@export_range(0.0, 100.0, 1.0, "suffix:%") var glide_boost_lift_percent := 60.0
+@export_range(0.0, 100.0, 1.0, "suffix:%") var glide_boost_lift_percent := 30.0
 ## Holding right click points the pigeon almost straight down, whatever the
 ## camera is doing. This is how fast it tips over into that dive.
 @export var nose_dive_turn_rate := 6.0

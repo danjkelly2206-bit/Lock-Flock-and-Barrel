@@ -44,9 +44,10 @@ Select the **Pigeon** node in `main.tscn` and change the numbers in the Inspecto
 | No boost held | 9.1 m |
 | 0% | 11.1 m |
 | 20% | 12.8 m |
+| **30% (current)** | 13.7 m |
 | 40% | 14.9 m |
 | 50% | 16.2 m |
-| **60% (current)** | 17.3 m |
+| 60% | 17.3 m |
 | 75% (before) | 18.2 m |
 | 100% | 20.5 m |
 
