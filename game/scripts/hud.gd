@@ -7,6 +7,8 @@ var _pigeon: Node
 var _stamina_bar: ProgressBar
 var _state_label: Label
 var _prompt_label: Label
+var _landing_label: Label
+var _landing_timer := 0.0
 
 
 func _ready() -> void:
@@ -40,15 +42,30 @@ func _ready() -> void:
 	_prompt_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
 	box.add_child(_prompt_label)
 
+	_landing_label = Label.new()
+	_landing_label.add_theme_color_override("font_color", Color(1.0, 0.35, 0.3))
+	box.add_child(_landing_label)
+	if _pigeon:
+		_pigeon.landed.connect(_on_landed)
+
 	var help := Label.new()
-	help.text = "WASD move   Mouse look   Space hop, hold to climb\nHold click boost   Hold right click nose dive\nHold Shift glide   E perch   Esc free mouse"
+	help.text = "WASD move   Mouse look   Space hop, hold to climb\nHold click boost   Hold right click nose dive\nHold Shift glide (and to flare when landing)   E perch   Esc free mouse"
 	help.add_theme_font_size_override("font_size", 12)
 	box.add_child(help)
 
 
-func _process(_delta: float) -> void:
+func _on_landed(impact_speed: float, hard: bool) -> void:
+	if hard:
+		_landing_label.text = "Hard landing! (%.1f m/s)" % impact_speed
+		_landing_timer = 2.0
+
+
+func _process(delta: float) -> void:
 	if _pigeon == null:
 		return
+	_landing_timer = maxf(_landing_timer - delta, 0.0)
+	if _landing_timer == 0.0:
+		_landing_label.text = ""
 	_stamina_bar.max_value = _pigeon.max_stamina
 	_stamina_bar.value = _pigeon.stamina
 	var noise_text := "loud" if _pigeon.noise > 0.5 else "quiet"

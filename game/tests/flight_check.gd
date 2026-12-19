@@ -164,7 +164,12 @@ func _run() -> void:
 	await _frames(300)
 	_check(p.state_name() == "Walking", "lands again")
 
-	# Landing flare: coming in fast with no stamina, close to the ground.
+	# Track touchdowns reported by the landed signal.
+	var landings: Array = []
+	p.landed.connect(func(speed: float, hard: bool) -> void: landings.append([speed, hard]))
+
+	# Landing flare: coming in fast with no stamina, holding Shift.
+	Input.action_press("glide")
 	p.global_position = Vector3(0.0, 4.0, 20.0)
 	p._yaw = 0.0
 	p._heading = 0.0
@@ -187,6 +192,7 @@ func _run() -> void:
 			touchdown_vy = vy_before
 			touchdown_z = p.global_position.z
 	await _frames(60)
+	Input.action_release("glide")
 	var slide: float = absf(p.global_position.z - touchdown_z)
 	print("      (flare from %.2f m, touchdown %.1f m/s forward, %.1f m/s down, slid %.2f m)" % [flare_start_height, touchdown_flat, touchdown_vy, slide])
 	_check(flare_seen, "coming in fast near the ground flares")
@@ -194,12 +200,30 @@ func _run() -> void:
 	_check(touchdown_flat >= 0.0 and touchdown_flat < 4.0, "the flare slows forward speed dramatically")
 	_check(touchdown_vy > -2.5, "the flare slows the descent")
 	_check(slide < 1.0, "hardly slides after landing")
+	_check(landings.size() > 0 and not landings[-1][1], "a flared landing is not a hard landing")
+
+	# The same approach without Shift: no flare, a hard landing.
+	landings.clear()
+	p.global_position = Vector3(0.0, 4.0, 20.0)
+	p._heading = 0.0
+	p.velocity = Vector3(0.0, -4.0, -11.0)
+	p.stamina = 0.0
+	var flared_without_shift := false
+	for i in 120:
+		await physics_frame
+		if p.state_name() == "Landing":
+			flared_without_shift = true
+	_check(not flared_without_shift, "no flare without Shift")
+	_check(landings.size() > 0 and landings[0][1], "landing fast without Shift is reported as a hard landing")
+	if landings.size() > 0:
+		print("      (hard landing at %.1f m/s)" % landings[0][0])
 
 	# A nose dive straight at the ground also flares instead of crashing.
 	p.stamina = p.max_stamina
 	p.global_position = Vector3(0.0, 12.0, 20.0)
 	p.velocity = Vector3.ZERO
 	Input.action_press("nose_dive")
+	Input.action_press("glide")
 	var dive_touch_speed: float = -1.0
 	for i in 150:
 		var speed_before: float = p.velocity.length()
@@ -207,8 +231,9 @@ func _run() -> void:
 		if p.state_name() == "Walking" and dive_touch_speed < 0.0:
 			dive_touch_speed = speed_before
 	Input.action_release("nose_dive")
+	Input.action_release("glide")
 	print("      (nose dive touchdown at %.1f m/s)" % dive_touch_speed)
-	_check(dive_touch_speed >= 0.0 and dive_touch_speed < 4.5, "a nose dive into the ground flares and lands softly")
+	_check(dive_touch_speed >= 0.0 and dive_touch_speed < 4.5, "a nose dive into the ground with Shift held flares and lands softly")
 	p.stamina = p.max_stamina
 
 	# Floor friction: running fast then letting go stops quickly.

@@ -7,6 +7,10 @@ extends CharacterBody3D
 ## Movement is smoothed like an analogue stick: keys push a virtual stick that
 ## moves gradually, and the pigeon speeds up, slows down and turns gradually.
 
+## Fired on every touchdown with the speed the pigeon hit the ground at.
+## Later on, a hard landing will knock the pigeon over and hurt it.
+signal landed(impact_speed: float, hard: bool)
+
 enum State { GROUND, AIR, GLIDE, PERCHED, CLIMB, DIVE, FLARE }
 const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing", "Diving", "Landing"]
 
@@ -58,8 +62,9 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 @export var turn_speed := 20.0
 
 @export_group("Landing")
-## Coming in fast this close to the ground (metres) triggers a landing flare:
-## nose up, wings spread, braking hard. It is automatic and costs no stamina.
+## Coming in fast this close to the ground (metres) while holding Shift
+## triggers a landing flare: nose up, wings spread, braking hard. It costs no
+## stamina. Without Shift there is no flare and the landing can be hard.
 @export var flare_height := 1.0
 @export var flare_min_speed := 5.0  # slower than this lands normally
 @export var flare_decel := 30.0  # how hard the flare brakes forward speed
@@ -68,6 +73,8 @@ const STATE_NAMES := ["Walking", "In the air", "Gliding", "Perched", "Climbing",
 @export var flare_fall_brake := 45.0
 @export var flare_target_speed := 1.5  # forward speed it brakes down to
 @export var flare_sink := 1.5  # fastest descent allowed during the flare
+## Touching down faster than this (m/s) counts as a hard landing.
+@export var hard_landing_speed := 6.0
 
 @export_group("Stamina")
 @export var max_stamina := 200.0
@@ -95,6 +102,7 @@ var _glide_speed := 0.0
 var _heading := 0.0  # direction of travel (yaw); always turns the short way round
 var _climb := 0.0  # glide angle up (+) or down (-)
 var _ground_ray: RayCast3D
+var last_impact_speed := 0.0
 var _yaw := 0.0
 var _pitch := -0.35
 var _spawn_position := Vector3.ZERO
@@ -159,6 +167,7 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 			and (nose_diving or (Input.is_action_pressed("glide") and has_stamina))
 	boosting = Input.is_action_pressed("boost") and has_stamina and (move_dir.length() > 0.1 or gliding)
 	var flaring := not on_floor and not climbing and velocity.y < 0.0 \
+			and Input.is_action_pressed("glide") \
 			and (velocity.length() > flare_min_speed or state == State.FLARE) and _near_ground()
 	if flaring:
 		boosting = false
@@ -208,8 +217,12 @@ func _physics_moving(delta: float, move_dir: Vector3) -> void:
 		var flat_speed := move_toward(flat.length(), flat_target.length(), rate * delta)
 		velocity.x = -sin(_heading) * flat_speed
 		velocity.z = -cos(_heading) * flat_speed
+	var impact_velocity := velocity
 	move_and_slide()
 
+	if is_on_floor() and not on_floor:
+		last_impact_speed = impact_velocity.length()
+		landed.emit(last_impact_speed, last_impact_speed > hard_landing_speed)
 	if is_on_floor():
 		if not boosting:
 			_change_stamina(ground_regen * delta)
