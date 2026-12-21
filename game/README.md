@@ -1,6 +1,6 @@
 # Godot project: flight test
 
-Made with **Godot 4.8** (the editor is at `C:\dev\Godot\Godot_v4.8-stable_win64.exe`).
+Made with **Godot 4.8** (the editor is at `Godot_v4.8-stable_win64.exe` on the Desktop).
 
 ## Opening it
 1. Run `Godot_v4.8-stable_win64.exe`.
@@ -60,5 +60,5 @@ The pigeon tracks a heading that always turns the short way round, so even a ful
 ## Running the automated check
 From `C:\dev\PigeonGame`:
 ```
-C:\dev\Godot\Godot_v4.8-stable_win64_console.exe --headless --path game -s res://tests/flight_check.gd
+& "$env:USERPROFILE\OneDrive\Desktop\Godot_v4.8-stable_win64_console.exe" --headless --path game -s res://tests/flight_check.gd
 ```
